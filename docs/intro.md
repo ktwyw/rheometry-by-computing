@@ -1,6 +1,6 @@
 # Rheometry by Computing
 
-**What a rheometer really measures, and how far the textbook formulas can be trusted — learned by computing in 36 executed Jupyter notebooks.**
+**What a rheometer really measures, and how working equations and corrections behave in practice — learned by computing in 36 executed Jupyter notebooks.**
 
 ```{figure} images/rotor_inertia_ringing.gif
 :name: fig-intro-hero
@@ -13,7 +13,7 @@
 A rheometer records torques, forces, pressures, and displacements; viscosities, normal stress differences, and dynamic moduli are computed from them using working equations that assume an ideal flow and an ideal instrument. Each chapter asks one question about a measurement, derives and computes the model using **`rheometrics`** (whose 20-module core requires NumPy alone), and checks it against an independent reference solution.
 
 ```{note}
-**Relationship to Macosko (1994).** This book follows the four rheometry chapters (Chapters 5–8) of C. W. Macosko, *Rheology: Principles, Measurements, and Applications* (Wiley-VCH, New York, 1994; ISBN 978-0-471-18575-8; [author's page](https://macosko.cems.umn.edu/macosko-textbooks), [publisher's page](https://www.wiley.com/en-us/shop/polymer-science-technology-general/rheology-principles-measurements-and-applications-p-9780471185758)). No text, figure, or table of the textbook is reproduced; statements that were re-derived or found to need correction are collected in [Independent checks](errata_check.md).
+**Relationship to Macosko (1994).** This book follows the four rheometry chapters (Chapters 5–8) of Professor Christopher W. Macosko's classic textbook *Rheology: Principles, Measurements, and Applications* (Wiley-VCH, New York, 1994; ISBN 978-0-471-18575-8; [author's page](https://macosko.cems.umn.edu/macosko-textbooks), [publisher's page](https://www.wiley.com/en-us/shop/polymer-science-technology-general/rheology-principles-measurements-and-applications-p-9780471185758)). No text, figure, or table of the textbook is reproduced; statements that were re-derived or checked numerically are collected in [Independent checks](errata_check.md).
 ```
 
 ## Where to start

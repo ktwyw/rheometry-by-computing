@@ -2,7 +2,7 @@
 
 # Rheometry by Computing
 
-**What a rheometer really measures, and how far the textbook formulas can be trusted — learned by computing in 36 executed Jupyter notebooks.**
+**What a rheometer really measures, and how working equations and corrections behave in practice — learned by computing in 36 executed Jupyter notebooks.**
 
 [![tests](https://github.com/ktwyw/rheometry-by-computing/actions/workflows/tests.yml/badge.svg)](https://github.com/ktwyw/rheometry-by-computing/actions/workflows/tests.yml)
 [![book](https://github.com/ktwyw/rheometry-by-computing/actions/workflows/book.yml/badge.svg)](https://ktwyw.github.io/rheometry-by-computing/)
@@ -19,7 +19,7 @@
 
 A rheometer records torques, forces, pressures, and displacements; viscosities, normal stress differences, and dynamic moduli are computed from them with working equations that assume an ideal flow and an ideal instrument. This book teaches rheological measurement by deriving those equations and their corrections, computing them with **`rheometrics`** (a compact Python package whose 20-module core requires **NumPy alone**), and checking every single model against an independent reference solution. All **18 chapters** and **18 worked-solution notebooks** (72 exercises) are stored executed with high-resolution Josey et al. (2024) figures, paired with [Notation](docs/notation.md), [Independent checks of textbook statements](docs/errata_check.md), and [References](docs/references.md).
 
-> **Based on.** This project is based primarily on Professor Christopher W. Macosko's textbook *Rheology: Principles, Measurements, and Applications* (Wiley-VCH, New York, 1994; ISBN 978-0-471-18575-8; [author's page](https://macosko.cems.umn.edu/macosko-textbooks), [publisher's page](https://www.wiley.com/en-us/shop/polymer-science-technology-general/rheology-principles-measurements-and-applications-p-9780471185758)). The 18 chapters follow its four rheometry chapters (Chapters 5–8: drag flows, pressure-driven and free-surface flows, extensional rheometry, and rheometer design) and are meant to be read alongside the textbook. No text, figure, or table of the book is reproduced; all derivations, code, and figures were written independently for this repository, which is not affiliated with or endorsed by Professor Macosko or the publisher.
+> **Based on.** This project is based primarily on Professor Christopher W. Macosko's classic textbook *Rheology: Principles, Measurements, and Applications* (Wiley-VCH, New York, 1994; ISBN 978-0-471-18575-8; [author's page](https://macosko.cems.umn.edu/macosko-textbooks), [publisher's page](https://www.wiley.com/en-us/shop/polymer-science-technology-general/rheology-principles-measurements-and-applications-p-9780471185758)). The 18 chapters follow its four rheometry chapters (Chapters 5–8: drag flows, pressure-driven and free-surface flows, extensional rheometry, and rheometer design) and are meant to be read alongside the textbook. No text, figure, or table of the book is reproduced; all derivations, code, and figures were written independently for this repository, which is not affiliated with or endorsed by Professor Macosko or the publisher.
 
 ## Start in 60 seconds
 
@@ -44,23 +44,23 @@ Complete (release `1.1.0`): all 18 chapter notebooks and 18 worked-solution note
 
 | Check | Model / Formula | Independent Reference | Agreement |
 |---|---|---|---|
-| Ch. 1: falling ball | Haberman–Sayre Eq. (1.12); exact Faddeeva start-up Eq. (1.21) | axisymmetric Stokes MFS; fixed Talbot Laplace inversion | $\le 0.02\%$ for $\lambda \le 0.3$ (cutoff λ ≤ 0.5); $1.5\times 10^{-8}$ start-up |
-| Ch. 2: sliding plate & needle | Fourier start-up Eq. (2.6); long-cylinder drag Eq. (2.26) | image sum & FD; axisymmetric Stokes MFS for finite needles | $4\times 10^{-16}$ start-up; drag/length within $0.01\%$; end $+1.33\,d$ at $\kappa=0.12$ |
-| Ch. 3: concentric cylinders | Krieger–Elrod Eq. (3.13) & sum Eq. (3.12); flat-bottom bob | synthetic Ellis round trip; 2-D swirling FD vs Bessel series | sum within $0.4\%$ (O(h²)); deep-cup end $0.21\,R_i$ at $\kappa=0.8$ |
+| Ch. 1: falling ball | Haberman–Sayre Eq. (1.12); exact Faddeeva start-up Eq. (1.21) | axisymmetric Stokes MFS; fixed Talbot Laplace inversion | ≤ 0.02% for $\lambda \le 0.3$ (cutoff λ ≤ 0.5); $1.5\times 10^{-8}$ start-up |
+| Ch. 2: sliding plate & needle | Fourier start-up Eq. (2.6); long-cylinder drag Eq. (2.26) | image sum & FD; axisymmetric Stokes MFS for finite needles | $4\times 10^{-16}$ start-up; drag/length within 0.01%; end $+1.33~d$ at $\kappa=0.12$ |
+| Ch. 3: concentric cylinders | Krieger–Elrod Eq. (3.13) & sum Eq. (3.12); flat-bottom bob | synthetic Ellis round trip; 2-D swirling FD vs Bessel series | sum within 0.4% (O(h²)); deep-cup end $0.21~R_i$ at $\kappa=0.8$ |
 | Ch. 4: Couette limits | Taylor stability; eccentric lubrication; exact heating Eq. (4.16) | thermal convection limit $1707.76$; 2-D Stokes; tridiagonal Newton | $1707.76$ exact; narrow-gap $\mathrm{Ta}_c = 1695$; heating $1.4\times 10^{-6}$ |
 | Ch. 5: cone and plate | exact angle function Eq. (5.7); inertial secondary flow Eq. (5.12) | Gauss quadratures; finite-difference secondary-flow solver | $10^{-13}$ angle function; $5\times 10^{-6}$ (O(h²)) inertial thrust $0.075\pi\rho\Omega^2 R^4$ |
-| Ch. 6: parallel disks | rim-stress slope Eq. (6.4) & $0.76\,\dot\gamma_R$; drowned rim | synthetic Ellis round trip; 2-D swirling FD with extrapolation | slope $0.08\%$ (O(h²)); single point $1.2\%$; extra radius $0.44\,h$ |
-| Ch. 7: capillary | Weissenberg–Rabinowitsch; Bagley/Mooney; developed heating | closed-form Ellis melt; finite volumes & Graetz–Nahme marching | slope $0.09\%$; developed heating $2\times 10^{-5}$; realistic die $\sim\frac{1}{3}$ developed loss |
+| Ch. 6: parallel disks | rim-stress slope Eq. (6.4) & $0.76~\dot\gamma_R$; drowned rim | synthetic Ellis round trip; 2-D swirling FD with extrapolation | slope 0.08% (O(h²)); single point 1.2%; extra radius $0.44~h$ |
+| Ch. 7: capillary | Weissenberg–Rabinowitsch; Bagley/Mooney; developed heating | closed-form Ellis melt; finite volumes & Graetz–Nahme marching | slope 0.09%; developed heating $2\times 10^{-5}$; realistic die $\sim\frac{1}{3}$ developed loss |
 | Ch. 8: slit rheometer | lost width $c(n)H$; exponential $p(\ell)$ & exit pressure | rectangular-duct series (n = 1) & power-law FV; noisy synthetic profiles | FV $2\times 10^{-4}$ (O(h²)); $c = 0.63, 1.00, 1.55$ (n = 1, 0.5, 0.3) |
-| Ch. 9: annulus & squeeze | narrow-gap annulus; general squeeze inversion Eq. (9.14) | closed Newtonian & power-law annulus; RK4 synthetic Ellis run | annulus $0.08\%$ at $\kappa = 0.8$; squeeze flow curve within $0.02\%$ over 3 decades |
-| Ch. 10: six-instrument comparison | corrected reductions of Ch. 3–9 & accessible rate windows | forward models of all 6 geometries on one synthetic Ellis melt | collapse within $0.25\%$ (cone & plate 0.5%); Newtonian spreads $19\%$ |
+| Ch. 9: annulus & squeeze | narrow-gap annulus; general squeeze inversion Eq. (9.14) | closed Newtonian & power-law annulus; RK4 synthetic Ellis run | annulus 0.08% at $\kappa = 0.8$; squeeze flow curve within 0.02% over 3 decades |
+| Ch. 10: six-instrument comparison | corrected reductions of Ch. 3–9 & accessible rate windows | forward models of all 6 geometries on one synthetic Ellis melt | collapse within 0.25% (cone & plate 0.5%); Newtonian spreads 19% |
 | Ch. 11: free surfaces & MI | tilted-trough $N_2$ with surface tension; jet & melt index | exact quadratic-forcing bulge; momentum quadrature; round trip | $1.5\times 10^{-5}$ (O(h²)); contraction $\sqrt{3}/2 = 0.866$ |
 | Ch. 12: uniaxial filament | multi-slice defect filament; UCM stress growth | closed Newtonian slice solution; analytical UCM growth | $6\times 10^{-8}$ (O(h⁴)); Newtonian break $\varepsilon_b = \ln(1/a)$; UCM arrests for $\mathrm{Wi} > 1/2$ |
-| Ch. 13: lubricated squeezing | plug-on-thin-films (Λ/12, exp(−ε)); UCM biaxial | creeping three-layer similarity flow; Stefan & free-sliding limits | excess force within $1.5\%$ (1% film); Stefan $1 + 4L^2/(3R^2)$ to 6 digits |
-| Ch. 14: extensional indexers | spun Newtonian/UCM fibres; Cogswell & Binding funnels | closed Newtonian fibre; Sampson orifice dissipation $3/2$; numerical min | dissipation $1.49999999$ vs $3/2$; funnels $+39\%$ / $+60\%$ above exact orifice |
-| Ch. 15: torque transducer | damped torsion bar; compliant Maxwell relaxation & growth | full ODE integration with inertia, solvent & $5\ \mathrm{ms}$ rise | $G/(1+\kappa)$ and $\lambda(1+\kappa)$ within $0.8\%$; torque integral $2\times 10^{-5}$ |
-| Ch. 16: normal force & gap | cone squeezing resistance $6\pi\eta R/\beta^3$; tilted-plate torque | Stefan's law; RK4 nonlinear gap; sparse 2-D Reynolds solver | resistance $10^{-7}$; tilt pressure $0.4\%$, torque $5\times 10^{-5}$ at $e = 0.1$ |
-| Ch. 17: rotor inertia | Newtonian loop & $I\ddot\theta$ cure; creep ringing moduli | closed step/ramp/ringing; coupled liquid-inertia diffusion PDE | ringing recovers $G' = 50.00\ \mathrm{Pa}$; liquid adds $I_f/3$ within $0.02\%$ |
+| Ch. 13: lubricated squeezing | plug-on-thin-films (Λ/12, exp(−ε)); UCM biaxial | creeping three-layer similarity flow; Stefan & free-sliding limits | excess force within 1.5% (1% film); Stefan $1 + 4L^2/(3R^2)$ to 6 digits |
+| Ch. 14: extensional indexers | spun Newtonian/UCM fibres; Cogswell & Binding funnels | closed Newtonian fibre; Sampson orifice dissipation $3/2$; numerical min | dissipation $1.49999999$ vs $3/2$; funnels +39% / +60% above exact orifice |
+| Ch. 15: torque transducer | damped torsion bar; compliant Maxwell relaxation & growth | full ODE integration with inertia, solvent & 5 ms rise | $G/(1+\kappa)$ and $\lambda(1+\kappa)$ within 0.8%; torque integral $2\times 10^{-5}$ |
+| Ch. 16: normal force & gap | cone squeezing resistance $6\pi\eta R/\beta^3$; tilted-plate torque | Stefan's law; RK4 nonlinear gap; sparse 2-D Reynolds solver | resistance $10^{-7}$; tilt pressure 0.4%, torque $5\times 10^{-5}$ at $e = 0.1$ |
+| Ch. 17: rotor inertia | Newtonian loop & $I\ddot\theta$ cure; creep ringing moduli | closed step/ramp/ringing; coupled liquid-inertia diffusion PDE | ringing recovers $G' = 50.00~\mathrm{Pa}$; liquid adds $I_f/3$ within 0.02% |
 | Ch. 18: signals to $G', G''$ | $N$-cycle correlation; compliance/inertia cures; $G(t)\leftrightarrow G^\ast(\omega)$ | Monte Carlo noise; Ch. 15 & 17 time-domain runs; 4-mode Maxwell | phase scatter $s\sqrt{2/n}$ (6%); corrected $G^\ast$ within $2\times 10^{-5}$; transform $7\times 10^{-5}$ |
 
 Statements from Macosko (1994) that required sign, factor, or domain corrections are catalogued in [docs/errata_check.md](docs/errata_check.md).
@@ -161,7 +161,7 @@ print(f"eta = {eta:.4f} Pa s | rotor inertia time t_I = {t_I:.2f} s")
 | [03. Concentric cylinders](notebooks/part1_drag_flows/03_concentric_cylinders.ipynb) | wide-gap shear-rate reductions (Krieger–Elrod, series), bob end effect | synthetic Ellis round trip, exact Bessel series, grid convergence |
 | [04. Couette limits](notebooks/part1_drag_flows/04_couette_limits.ipynb) | centrifugal pressure, Taylor vortices, eccentric cylinders, viscous heating | convection threshold $1707.76$, 2-D Stokes MFS, tridiagonal Newton FD |
 | [05. The cone and plate](notebooks/part1_drag_flows/05_cone_and_plate.ipynb) | finite-angle stress & rate, inertial secondary flow & $N_1$ sign, gap offset | Gauss quadratures, finite-difference secondary-flow solver |
-| [06. Parallel disks](notebooks/part1_drag_flows/06_parallel_disks.ipynb) | rim-stress derivative, $0.76\,\dot\gamma_R$ rule, two-gap wall slip, drowned rim | synthetic Ellis round trip, 2-D swirling FD with Richardson extrapolation |
+| [06. Parallel disks](notebooks/part1_drag_flows/06_parallel_disks.ipynb) | rim-stress derivative, $0.76~\dot\gamma_R$ rule, two-gap wall slip, drowned rim | synthetic Ellis round trip, 2-D swirling FD with Richardson extrapolation |
 
 **Part II — Pressure-Driven & Free-Surface Flows**
 
@@ -234,7 +234,7 @@ myst.yml              Jupyter Book 2 configuration
 
 ## Scope and limitations
 
-- **Part I (Drag flows):** Steady Newtonian and GNF/Ellis liquids in ideal geometries with single-effect corrections (λ ≤ 0.5, Re ≤ 1, creeping end/edge solvers, isothermal or one-adiabatic plane-shear heating); elastic instabilities, rod climbing, and edge fracture are not modelled.
+- **Part I (Drag flows):** Steady Newtonian and GNF/Ellis liquids in ideal geometries with single-effect corrections (λ ≤ 0.5, Re ≤ 1, creeping end/edge solvers, isothermal or one-wall-adiabatic plane-shear heating); elastic instabilities, rod climbing, and edge fracture are not modelled.
 - **Part II (Pressure & free surfaces):** Fully developed incompressible flows with exponential pressure/temperature viscosity laws, narrow-gap annulus & lubrication squeezing, and small-bulge troughs; melt fracture, compressibility, and direct hole-pressure CFD are outside scope.
 - **Part III (Extension):** Uniform or thin-filament kinematics with Newtonian and single-mode UCM liquids (unbounded strain hardening above Wi = 1/2), creeping two-layer lubricated squeezing, and power-law converging funnels; air drag, non-isothermal cooling, and finite-extensibility constitutive laws are left to the *Computational Rheology* trilogy.
 - **Part IV (Instrument & signals):** Linear passive torsion bars, small-gap axial squeezing, frictionless controlled-stress rotors, and white-noise sinusoidal signals on discrete Maxwell spectra; active force-rebalance servo loops, nonlinear LAOS harmonics, and spectrum regularization are outside scope (see Trilogy Volumes I–III).

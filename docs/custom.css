@@ -1,0 +1,24 @@
+/* Prevent wide KaTeX display equations from overlapping their right-aligned \tag{...}. */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25em 0;
+}
+
+.katex-display > .katex:has(> .katex-html > .tag) {
+  display: inline-block;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding-left: 4em;
+  padding-right: 4em;
+}
+
+.katex-display > .katex:has(> .katex-html > .tag) > .katex-html {
+  display: block;
+  position: relative;
+}
+
+.katex-display > .katex:has(> .katex-html > .tag) > .katex-html > .tag {
+  position: absolute;
+  right: -4em;
+}

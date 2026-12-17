@@ -2,7 +2,7 @@
 version: 1
 project:
   title: "Rheometry by Computing"
-  description: "What a rheometer really measures, and how far the textbook formulas can be trusted — 36 executed Jupyter notebooks with every correction checked against an independent solution."
+  description: "What a rheometer really measures, and how working equations and corrections behave in practice — 36 executed Jupyter notebooks with every model checked against an independent solution."
   keywords:
     - rheometry
     - rheology
@@ -125,3 +125,4 @@ site:
   template: book-theme
   options:
     logo_text: Rheometry by Computing
+    style: docs/custom.css

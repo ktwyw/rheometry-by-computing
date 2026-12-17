@@ -151,6 +151,12 @@ def test_mathjax_and_markdown_hygiene():
         if doc.name == "README.md":
             assert "($" not in text, "README.md: avoid '($' which breaks GitHub GFM inline math"
             assert "$)" not in text, "README.md: avoid '$)' which breaks GitHub GFM inline math"
+            bad_gfm = [
+                m.group(0)
+                for m in re.finditer(r"\$[^$\n]+\$", text)
+                if re.search(r"\\[,;: %]", m.group(0))
+            ]
+            assert not bad_gfm, f"README.md: GFM unescapes \\% / \\, inside inline math: {bad_gfm}"
 
     for path in _all_notebooks():
         nb = nbformat.read(path, as_version=4)
@@ -213,6 +219,7 @@ def test_visuals_links_myst_toc_and_metadata_consistency():
                 collect_toc(entry["children"])
 
     collect_toc(myst_cfg["project"]["toc"])
+    assert (ROOT / myst_cfg["site"]["options"]["style"]).is_file(), "myst.yml custom stylesheet missing"
     assert len(toc_files) == 40, f"Expected 40 TOC entries in myst.yml, found {len(toc_files)}"
     for rel in toc_files:
         assert (ROOT / rel).is_file(), f"myst.yml TOC references missing file {rel!r}"
