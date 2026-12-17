@@ -228,7 +228,6 @@ myst.yml              Jupyter Book 2 configuration
 | [computational-rheology-applied](https://github.com/ktwyw/computational-rheology-applied) | *Computational Rheology Trilogy, Vol. II* — frame-indifferent tensor models, Brownian dynamics, shear banding, yield-stress ADMM, log-conformation viscoelastic flow, and suspensions |
 | [computational-rheology-advanced](https://github.com/ktwyw/computational-rheology-advanced) | *Computational Rheology Trilogy, Vol. III* — viscoelastic PDEs, mixed & spectral elements, curvilinear benchmarks, and mesoscopic melts |
 | **rheometry-by-computing** *(this repo)* | Rheological measurement, working equations, corrections, instrument dynamics, and signal analysis across 18 chapters (following Macosko, 1994) |
-| [dpl](https://github.com/ktwyw/dpl) | Computational companion to *Dynamics of Polymeric Liquids* (Bird, Armstrong & Hassager) |
 
 **Polymer processing & scientific computing companions**
 

@@ -143,17 +143,18 @@ def test_mathjax_and_markdown_hygiene():
     md = markdown_it.MarkdownIt()
 
     def check_source(label: str, text: str) -> None:
-        assert r"\operatorname" not in text, f"{label}: contains unsupported \\operatorname"
-        assert "^*" not in text, f"{label}: contains bare ^* (use ^{{\\ast}} instead)"
         tokens = md.parse(text)
         for tok in tokens:
             if tok.type == "inline" and tok.children:
                 prose = "".join(c.content for c in tok.children if c.type == "text")
+                assert r"\operatorname" not in prose, f"{label}: contains unsupported \\operatorname"
+                assert "^*" not in prose, f"{label}: contains bare ^* (use ^{{\\ast}} instead)"
                 cleaned = prose.replace(r"\$", "")
                 assert cleaned.count("$") % 2 == 0, f"{label}: unmatched '$' in prose: {prose!r}"
 
     doc_files = [
         ROOT / "README.md",
+        ROOT / "CHANGELOG.md",
         ROOT / "docs" / "intro.md",
         ROOT / "docs" / "notation.md",
         ROOT / "docs" / "errata_check.md",
@@ -162,20 +163,21 @@ def test_mathjax_and_markdown_hygiene():
     for doc in doc_files:
         text = doc.read_text(encoding="utf-8")
         check_source(doc.relative_to(ROOT).as_posix(), text)
-        if doc.name == "README.md":
-            assert "($" not in text, "README.md: avoid '($' which breaks GitHub GFM inline math"
-            assert "$)" not in text, "README.md: avoid '$)' which breaks GitHub GFM inline math"
+        if doc.name in ("README.md", "CHANGELOG.md"):
+            assert "($" not in text, f"{doc.name}: avoid '($' which breaks GitHub GFM inline math"
+            assert "$)" not in text, f"{doc.name}: avoid '$)' which breaks GitHub GFM inline math"
+            assert "-$" not in text, f"{doc.name}: avoid '-$' which breaks GitHub GFM inline math"
             bad_gfm = [
                 m.group(0)
                 for m in re.finditer(r"\$[^$\n]+\$", text)
                 if re.search(r"\\[,;: %]", m.group(0))
             ]
-            assert not bad_gfm, f"README.md: GFM unescapes \\% / \\, inside inline math: {bad_gfm}"
+            assert not bad_gfm, f"{doc.name}: GFM unescapes \\% / \\, inside inline math: {bad_gfm}"
             for line in text.splitlines():
                 if line.lstrip().startswith("|"):
                     for m in re.finditer(r"\$[^$\n]+\$", line):
                         assert "|" not in m.group(0), (
-                            f"README.md: unescaped pipe inside inline math on table row: {m.group(0)!r}"
+                            f"{doc.name}: unescaped pipe inside inline math on table row: {m.group(0)!r}"
                         )
 
     for path in _all_notebooks():

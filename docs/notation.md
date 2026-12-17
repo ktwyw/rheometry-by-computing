@@ -58,7 +58,7 @@
 | $\alpha_{\mathrm{ke}}$ | kinetic-energy factor of the developed profile, Eq. (7.10) | – |
 | $\Lambda$, $\mathrm{Na}$ (Chapter 7) | heating parameters at fixed pressure and fixed flow rate, Eqs. (7.12), (7.16) | – |
 | $\zeta$, $\kappa$ | dimensionless length of the tube, Eq. (7.19); thermal diffusivity | –, m² s⁻¹ |
-| $H$, $W$, $G$ | thickness and width of a slit, pressure gradient $-dp/dx$, Eqs. (8.1), (8.6) | m, m, Pa m⁻¹ |
+| $H$, $W$, $G$ | thickness and width of a slit; pressure gradient $-dp/dx$ (Eqs. (8.1), (8.6)) | m, m, Pa m⁻¹ |
 | $F$, $c(n)$ | flow factor of a duct with side walls and lost width in units of $H$, Eqs. (8.7), (8.8) | – |
 | $\ell$, $p_{\mathrm{ex}}$, $p_h$ | distance upstream of the exit, exit pressure, hole pressure, Eqs. (8.11), (8.14), (8.15) | m, Pa |
 | $\lambda$ (Chapter 9) | radius of zero shear stress in an annulus over $R$, Eqs. (9.1), (9.2) | – |
@@ -77,7 +77,7 @@
 | $\Delta p_{\mathrm{en}}$, $l$, $t$ | entrance pressure drop; coefficient and exponent of power-law extensional viscosity $l\dot\varepsilon^{t-1}$, Eqs. (14.15), (14.18) | Pa, Pa sᵗ, – |
 | $A$, $B$, $R(z)$ | coefficients of the shear and extensional pressure gradients in a funnel of radius $R(z)$, Eqs. (14.14), (14.15) | $\mathrm{Pa\,m}^{3n}$, $\mathrm{Pa\,m}^{3t}$, m |
 | $\phi$, $\theta$, $K$, $I$, $\xi$ | driven angle, transducer twist, stiffness, moment of inertia and internal damping, Eqs. (15.1)–(15.3) | rad, rad, N m rad⁻¹, kg m², N m s rad⁻¹ |
-| $C$, $S$, $\kappa$ | torque of the sample per unit of relative angular velocity and of relative angle, compliance number $S/K$, Eqs. (15.2), (15.9) | N m s rad⁻¹, N m rad⁻¹, – |
+| $C$, $S$, $\kappa$ | torque of the sample per unit of relative angular velocity and angle; compliance number $S/K$ (Eqs. (15.2), (15.9)) | N m s rad⁻¹, N m rad⁻¹, – |
 | $\omega_0$, $\zeta$, $t_d$, $\lambda_K$ | natural frequency, damping ratio, decay time of the ringing and creep time of the transducer, Eqs. (15.4), (15.5), (15.7) | rad s⁻¹, –, s, s |
 | $\delta$, $K_z$, $D$, $\lambda_z$ | opening of the gap, axial stiffness, squeezing resistance and response time of the normal force, Eqs. (16.2), (16.4) | m, N m⁻¹, N s m⁻¹, s |
 | $\alpha$, $\epsilon_f$, $a$ | volumetric expansion of the sample, growth of the fixtures per kelvin, axial runout, Eq. (16.7) | K⁻¹, m K⁻¹, m |
