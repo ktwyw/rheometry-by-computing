@@ -16,7 +16,8 @@ import math
 
 import numpy as np
 
-G = 9.80665
+from .falling_ball import G
+
 #: Swell ratio of a Newtonian jet in creeping flow minus one (finite-element value from the literature).
 NEWTONIAN_SWELL = 0.13
 #: Standard melt-index die and piston: die radius, die length, piston diameter (m).
@@ -28,11 +29,17 @@ MI_DIE_RADIUS, MI_DIE_LENGTH, MI_PISTON_DIAMETER = 1.0475e-3, 8.0e-3, 9.55e-3
 # ---------------------------------------------------------------------------------------
 def trough_wall_stress(rho, R, tilt, g=G):
     """Shear stress at the wall of a semicircular trough, ``rho g R sin(tilt) / 2``."""
+    if not (math.isfinite(rho) and rho > 0.0 and math.isfinite(R) and R > 0.0 and math.isfinite(g) and g > 0.0):
+        raise ValueError("rho, R and g must be positive and finite")
+    if not (math.isfinite(tilt) and 0.0 <= tilt <= 0.5 * math.pi):
+        raise ValueError("tilt must lie in [0, pi/2]")
     return 0.5 * rho * g * R * math.sin(tilt)
 
 
 def trough_forcing(x, R, tau_w, n2_of_stress, n_quad=64):
     """``N2 + int_0^x N2 dr / r`` at the distance ``x`` from the centre, with ``tau = tau_w r / R``."""
+    if not (math.isfinite(R) and R > 0.0):
+        raise ValueError("R must be positive and finite")
     x = np.atleast_1d(np.abs(np.asarray(x, dtype=float)))
     tau = tau_w * x / R
     u, w = np.polynomial.legendre.leggauss(n_quad)
@@ -43,6 +50,10 @@ def trough_forcing(x, R, tau_w, n2_of_stress, n_quad=64):
 
 def trough_bulge(x, R, tau_w, n2_of_stress, rho, tilt, g=G):
     """Height of the free surface without surface tension, with zero mean over the width."""
+    if not (math.isfinite(rho) and rho > 0.0 and math.isfinite(R) and R > 0.0 and math.isfinite(g) and g > 0.0):
+        raise ValueError("rho, R and g must be positive and finite")
+    if not (math.isfinite(tilt) and 0.0 <= tilt < 0.5 * math.pi):
+        raise ValueError("tilt must lie in [0, pi/2)")
     a = rho * g * math.cos(tilt)
     xs, w = np.polynomial.legendre.leggauss(96)
     xs, w = 0.5 * R * (xs + 1.0), 0.5 * R * w
@@ -57,6 +68,14 @@ def trough_bulge_surface_tension(R, tau_w, n2_of_stress, rho, tilt, gamma, n=400
     ``0 <= x <= R`` by second-order finite differences with ``h'(0) = 0``, ``h(R) = 0``
     and zero mean height, which fixes the constant ``C``.  Returns ``(x, h)``.
     """
+    if not (math.isfinite(rho) and rho > 0.0 and math.isfinite(R) and R > 0.0 and math.isfinite(g) and g > 0.0):
+        raise ValueError("rho, R and g must be positive and finite")
+    if not (math.isfinite(tilt) and 0.0 <= tilt < 0.5 * math.pi):
+        raise ValueError("tilt must lie in [0, pi/2)")
+    if not (math.isfinite(gamma) and gamma >= 0.0):
+        raise ValueError("gamma must be finite and non-negative")
+    if n < 2:
+        raise ValueError("n must be at least 2")
     a = rho * g * math.cos(tilt)
     x = np.linspace(0.0, R, n + 1)
     dx = R / n
@@ -82,13 +101,22 @@ def trough_bulge_quadratic_exact(x, R, b, a, gamma):
 
     ``h = (C - b x^2) / a - 2 b gamma / a^2 + A cosh(x / l)``, ``l = sqrt(gamma / a)``.
     """
+    if not (math.isfinite(R) and R > 0.0 and math.isfinite(a) and a > 0.0 and math.isfinite(gamma) and gamma >= 0.0):
+        raise ValueError("R and a must be positive and gamma non-negative")
     x = np.asarray(x, dtype=float)
+    if gamma == 0.0:
+        return (b / a) * (R**2 / 3.0 - x**2)
     ell = math.sqrt(gamma / a)
-    # unknowns C/a =: c and A from h(R) = 0 and int_0^R h dx = 0
-    m = np.array([[1.0, math.cosh(R / ell)], [R, ell * math.sinh(R / ell)]])
-    rhs = np.array([b * R**2 / a + 2.0 * b * gamma / a**2, b * R**3 / (3.0 * a) + 2.0 * b * gamma * R / a**2])
-    c, amp = np.linalg.solve(m, rhs)
-    return c - b * x**2 / a - 2.0 * b * gamma / a**2 + amp * np.cosh(x / ell)
+    u = R / ell
+    # Scaled unknown A_tilde = A cosh(R/ell) eliminates cosh(R/ell) overflow for small gamma
+    if u < 1e-3:
+        denom = u**2 / 3.0 - 2.0 * u**4 / 15.0 + 17.0 * u**6 / 315.0
+    else:
+        denom = 1.0 - math.tanh(u) / u
+    amp_tilde = 2.0 * b * R**2 / (3.0 * a * denom)
+    ax = np.abs(x)
+    ratio = (np.exp((ax - R) / ell) + np.exp(-(ax + R) / ell)) / (1.0 + math.exp(-2.0 * u))
+    return (b / a) * (R**2 - x**2) - amp_tilde * (1.0 - ratio)
 
 
 def n2_from_bulge(x, h, rho, tilt, gamma=0.0, g=G):
@@ -97,9 +125,20 @@ def n2_from_bulge(x, h, rho, tilt, gamma=0.0, g=G):
     ``N2 = rho g cos(tilt) [h - (1/x) int_0^x h dx] - gamma [h'' - (h' - h'(0)) / x]``;
     ``x`` must start at zero and be uniformly spaced.  The first point is returned as zero.
     """
+    if not (math.isfinite(rho) and rho > 0.0 and math.isfinite(g) and g > 0.0):
+        raise ValueError("rho and g must be positive and finite")
+    if not (math.isfinite(tilt) and 0.0 <= tilt < 0.5 * math.pi):
+        raise ValueError("tilt must lie in [0, pi/2)")
     x, h = np.asarray(x, dtype=float), np.asarray(h, dtype=float)
+    if x.ndim != 1 or h.ndim != 1 or x.size != h.size or x.size < 3:
+        raise ValueError("x and h must be 1D arrays of equal length >= 3")
+    if x[0] != 0.0:
+        raise ValueError("x must start at 0")
+    diffs = np.diff(x)
+    if np.any(~np.isfinite(x)) or np.any(~np.isfinite(h)) or np.any(diffs <= 0.0) or not np.allclose(diffs, diffs[0], rtol=1e-6, atol=1e-12):
+        raise ValueError("x must be finite, strictly increasing and uniformly spaced")
     a = rho * g * math.cos(tilt)
-    dx = x[1] - x[0]
+    dx = diffs[0]
     running = np.concatenate([[0.0], np.cumsum(0.5 * (h[1:] + h[:-1]) * dx)])
     d1 = np.gradient(h, dx, edge_order=2)
     d1[0] = 0.0                                             # symmetric surface
@@ -115,6 +154,8 @@ def n2_from_bulge(x, h, rho, tilt, gamma=0.0, g=G):
 def momentum_factor(n=1.0):
     """Momentum flux of the developed power-law profile over ``rho v^2 A``: ``(3n + 1)/(2n + 1)``."""
     n = np.asarray(n, dtype=float)
+    if np.any(~np.isfinite(n)) or np.any(n <= 0.0):
+        raise ValueError("n must be positive and finite")
     return (3.0 * n + 1.0) / (2.0 * n + 1.0)
 
 
@@ -135,15 +176,18 @@ def tanner_swell(recoverable_shear, newtonian=NEWTONIAN_SWELL):
 def n1_from_swell(swell, tau_w, newtonian=NEWTONIAN_SWELL):
     """First normal stress difference at the wall from a measured swell ratio, by Tanner's relation."""
     b = np.asarray(swell, dtype=float) - newtonian
-    if np.any(b < 1.0):
+    if np.any(~np.isfinite(b)) or np.any(b < 1.0 - 1e-12):
         raise ValueError("the swell ratio is below the Newtonian value")
-    return 2.0 * np.asarray(tau_w, dtype=float) * np.sqrt(2.0 * (b**6 - 1.0))
+    b = np.maximum(b, 1.0)
+    return 2.0 * np.asarray(tau_w, dtype=float) * np.sqrt(2.0 * np.maximum(b**6 - 1.0, 0.0))
 
 
 def swell_sensitivity(swell, newtonian=NEWTONIAN_SWELL):
     """Relative error of ``N1`` per relative error of the measured swell ratio."""
     b_ex = np.asarray(swell, dtype=float)
     b = b_ex - newtonian
+    if np.any(~np.isfinite(b)) or np.any(b <= 1.0):
+        raise ValueError("the swell ratio must exceed the Newtonian value")
     return 3.0 * b**5 * b_ex / (b**6 - 1.0)
 
 
@@ -152,6 +196,8 @@ def swell_sensitivity(swell, newtonian=NEWTONIAN_SWELL):
 # ---------------------------------------------------------------------------------------
 def melt_index_pressure(mass, g=G):
     """Pressure under the piston of the melt indexer for the load ``mass`` (kg)."""
+    if not (math.isfinite(mass) and mass > 0.0 and math.isfinite(g) and g > 0.0):
+        raise ValueError("mass and g must be positive and finite")
     return mass * g / (math.pi * (0.5 * MI_PISTON_DIAMETER) ** 2)
 
 
@@ -178,6 +224,8 @@ def melt_index_flow_rate(mass, apparent_rate_of_stress, end_correction=None, g=G
                 lo = mid
             else:
                 hi = mid
+            if hi - lo <= 1e-15 * max(hi, 1.0):
+                break
     tau_w = hi if end_correction is None else 0.5 * (lo + hi)
     rate = float(np.ravel(apparent_rate_of_stress(np.array([tau_w])))[0])
     return rate * math.pi * MI_DIE_RADIUS**3 / 4.0, tau_w

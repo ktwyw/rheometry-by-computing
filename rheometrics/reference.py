@@ -1,22 +1,16 @@
 """More complete solutions used as independent checks (SciPy allowed here).
 
-* :func:`basset_exact`: the exact velocity of a ball released from rest, including added
-  mass and the Basset history force, in closed form through the Faddeeva function.
-* :func:`inverse_laplace_talbot`: a numerical Laplace inversion (fixed Talbot contour),
-  used to check the closed form without using any of its algebra.
-* :func:`wall_factor_numerical`: a numerical solution of the Stokes equations for a sphere
-  in a tube or in a spherical container (method of fundamental solutions), used to check
-  the wall factors.
-* :func:`needle_drag_numerical`: the same method for a cylinder with hemispherical ends on
-  the axis of a closed tube, used to find the end correction of the falling cylinder.
-* :func:`annulus_numerical`: a finite-difference solution of the axial flow in the annulus
-  around a long falling cylinder, used to check the closed form.
-* :func:`couette_end_numerical`: a finite-difference solution of the swirling flow around a
-  flat-bottomed bob in a cup, used to find the end effect of the Couette viscometer; it is
-  tested against the exact series :func:`lid_bottom_torque_exact`.
-* :func:`taylor_critical`: linear stability of circular Couette flow (onset of Taylor vortices).
-* :func:`eccentric_torques_numerical`: two-dimensional Stokes flow between eccentric cylinders.
-* :func:`heating_numerical`: plane shear with viscous heating and a temperature-dependent viscosity.
+* :func:`basset_exact` and :func:`inverse_laplace_talbot`: exact and numerical start-up of a falling ball (Ch. 1).
+* :func:`wall_factor_numerical`: axisymmetric Stokes flow around a sphere in a tube or sphere (Ch. 1).
+* :func:`needle_drag_numerical`, :func:`needle_end_correction` and :func:`annulus_numerical`: falling-cylinder end effect and annulus flow (Ch. 2).
+* :func:`couette_end_numerical`, :func:`couette_end_field`, :func:`lid_bottom_torque_numerical` and :func:`lid_bottom_torque_exact`: Couette end effect (Ch. 3).
+* :func:`taylor_marginal`, :func:`taylor_critical`, :func:`eccentric_torques_numerical` and :func:`heating_numerical`: Couette stability, eccentricity and viscous heating (Ch. 4).
+* :func:`cone_plate_secondary_numerical`: inertial secondary flow in a cone and plate (Ch. 5).
+* :func:`disk_edge_numerical`: drowned-edge torque of parallel disks (Ch. 6).
+* :func:`capillary_heating_numerical` and :func:`capillary_heating_developing`: developed and Graetz-Nahme viscous heating in a capillary (Ch. 7).
+* :func:`duct_power_law_numerical` and :func:`slit_heating_numerical`: rectangular-duct power-law flow and slit viscous heating (Ch. 8).
+* :func:`tilt_pressure_numerical` and :func:`tilt_torques_numerical`: sparse 2-D Reynolds solver for a tilted cone and plate (Ch. 16).
+* :func:`rotor_with_liquid_inertia`: coupled rotor-liquid diffusion PDE (Ch. 17).
 """
 
 from __future__ import annotations
@@ -41,7 +35,13 @@ def basset_exact(t, d, rho_s, rho_f, eta, g=G, added_mass=True):
     if np.any(t <= 0.0):
         raise ValueError("basset_exact needs t > 0")
     g_eff, a, b, _, _ = start_up_parameters(d, rho_s, rho_f, eta, g, added_mass)
-    disc = np.sqrt(complex(a * a - 4.0 * b))
+    delta = a * a - 4.0 * b
+    if abs(delta) <= 1e-12 * max(a * a, 4.0 * b):
+        # Exact repeated-root limit z1 = z2 = -a / 2 (rho_s / rho_f = 5/8 or 9/8)
+        u = -0.5 * a * np.sqrt(t)
+        w = wofz(-1j * u).real
+        return g_eff / b * (1.0 + (2.0 * u * u - 1.0) * w + 2.0 / math.sqrt(math.pi) * u)
+    disc = np.sqrt(complex(delta))
     z1 = 0.5 * (-a + disc)
     z2 = 0.5 * (-a - disc)
     C = 1.0 / (z1**2 * (z1 - z2))
@@ -176,11 +176,45 @@ def wall_factor_numerical(lam, wall="tube", n_sphere=40, refine=1.0, length=3.0,
     return force / (6.0 * math.pi), float(np.abs(A @ x - rhs).max())
 
 
+def _ring_matrix_sym_chunked(rho_c, z_c, rho_s, z_s, n_phi, chunk=200):
+    """Fore-aft symmetric ring matrix for ``z_c > 0, z_s > 0`` pairing ``+z_s`` and ``-z_s`` images.
+
+    Radial forces are odd in ``z`` (``+1`` at ``+z_s``, ``-1`` at ``-z_s``); axial forces are even.
+    """
+    top, bottom = [], []
+    ns = rho_s.size
+    for i in range(0, rho_c.size, chunk):
+        Ap = _ring_matrix(rho_c[i:i + chunk], z_c[i:i + chunk], rho_s, z_s, n_phi)
+        Am = _ring_matrix(rho_c[i:i + chunk], z_c[i:i + chunk], rho_s, -z_s, n_phi)
+        half = Ap.shape[0] // 2
+        u_r_rad = Ap[:half, :ns] - Am[:half, :ns]
+        u_r_ax = Ap[:half, ns:] + Am[:half, ns:]
+        u_z_rad = Ap[half:, :ns] - Am[half:, :ns]
+        u_z_ax = Ap[half:, ns:] + Am[half:, ns:]
+        top.append(np.hstack((u_r_rad, u_r_ax)))
+        bottom.append(np.hstack((u_z_rad, u_z_ax)))
+    return np.vstack(top + bottom)
+
+
+def _capsule_upper(radius, half_length, spacing):
+    """Upper half (``z > 0``) of a symmetric capsule meridian."""
+    half_total = half_length + 0.5 * np.pi * radius
+    m = max(int(np.ceil(half_total / spacing)), 2)
+    s = (np.arange(m) + 0.5) * half_total / m
+    rho, z = np.empty(m), np.empty(m)
+    top = s < 0.5 * np.pi * radius
+    side = ~top
+    rho[top], z[top] = radius * np.sin(s[top] / radius), half_length + radius * np.cos(s[top] / radius)
+    rho[side], z[side] = radius, half_length - (s[side] - 0.5 * np.pi * radius)
+    return rho, z
+
+
 def needle_drag_numerical(kappa, aspect, spacing=0.12, refine=1.0, length=3.0, n_phi=96):
     """Drag of a cylinder with hemispherical ends moving along the axis of a closed tube.
 
     ``kappa`` is the diameter ratio and ``aspect`` the total length of the needle divided by
-    its diameter (1 is a sphere).  The method is that of :func:`wall_factor_numerical`.
+    its diameter (1 is a sphere).  The method is that of :func:`wall_factor_numerical`,
+    exploiting fore-aft reflection symmetry (``z -> -z``).
     Returns ``(F / (eta V d), residual)``.
     """
     kappa, aspect = float(kappa), float(aspect)
@@ -189,19 +223,19 @@ def needle_drag_numerical(kappa, aspect, spacing=0.12, refine=1.0, length=3.0, n
     R_wall = 1.0 / kappa                    # needle radius 1
     gap = R_wall - 1.0
     half = aspect - 1.0                     # half-length of the straight part
-    rho_c, z_c = _capsule(1.0, half, 0.5 * spacing)
-    rho_s, z_s = _capsule(0.5, half, spacing)
+    rho_c, z_c = _capsule_upper(1.0, half, 0.5 * spacing)
+    rho_s, z_s = _capsule_upper(0.5, half, spacing)
     h = refine * min(0.08 * R_wall, 0.4 * gap)
     half_tube = half + 1.0 + length * R_wall
-    rho_sw, z_sw = _capsule(R_wall + 2.0 * h, half_tube, h)
-    rho_cw, z_cw = _capsule(R_wall, half_tube, 0.5 * h)
+    rho_sw, z_sw = _capsule_upper(R_wall + 2.0 * h, half_tube, h)
+    rho_cw, z_cw = _capsule_upper(R_wall, half_tube, 0.5 * h)
     Rc, Zc = np.concatenate((rho_c, rho_cw)), np.concatenate((z_c, z_cw))
     Rs, Zs = np.concatenate((rho_s, rho_sw)), np.concatenate((z_s, z_sw))
-    A = _ring_matrix_chunked(Rc, Zc, Rs, Zs, n_phi)
+    A = _ring_matrix_sym_chunked(Rc, Zc, Rs, Zs, n_phi)
     rhs = np.zeros(2 * Rc.size)
     rhs[Rc.size:Rc.size + rho_c.size] = 1.0
     x = np.linalg.lstsq(A, rhs, rcond=1e-13)[0]
-    force = n_phi * x[Rs.size:Rs.size + rho_s.size].sum()      # in units of eta V (needle radius)
+    force = 2.0 * n_phi * x[Rs.size:Rs.size + rho_s.size].sum()  # factor 2 for +-z_s image rings
     return 0.5 * force, float(np.abs(A @ x - rhs).max())
 
 
@@ -359,6 +393,10 @@ def couette_end_field(kappa, gap, length, n=100):
     in units of the cup radius and ``w`` in units of the angular velocity of the bob.
     """
     ni, nb, nl = round(kappa * n), round(gap * n), round(length * n)
+    if abs(ni - kappa * n) > 1e-9 or abs(nb - gap * n) > 1e-9 or abs(nl - length * n) > 1e-9:
+        raise ValueError("kappa, gap and length must be multiples of 1/n")
+    if ni < 2 or n - ni < 2 or nb < 2 or nl < 2:
+        raise ValueError("the grid is too coarse for this geometry")
     nz = nb + nl
     I, J = np.meshgrid(np.arange(n + 1), np.arange(nz + 1), indexing="ij")
     w = _swirl_solve(n, nz, (I <= ni) & (J >= nb), free_top=True)
@@ -403,9 +441,16 @@ def taylor_marginal(kappa, k, mu=0.0, n=200):
     and the base flow ``Omega(r) = A + B / r^2``; ``u = du/dr = v = 0`` on both cylinders.
     Second-order finite differences on ``n`` intervals; the smallest eigenvalue is returned.
     """
+    from scipy.sparse import diags
+    from scipy.sparse.linalg import LinearOperator, eigs, splu
+
     kappa = float(kappa)
     if not 0.0 < kappa < 1.0:
         raise ValueError("kappa must lie in (0, 1)")
+    if not (math.isfinite(float(k)) and k > 0.0):
+        raise ValueError("k must be positive and finite")
+    if n < 4:
+        raise ValueError("n must be at least 4")
     ri = kappa / (1.0 - kappa)
     h = 1.0 / n
     r = ri + h * np.arange(1, n)
@@ -415,14 +460,32 @@ def taylor_marginal(kappa, k, mu=0.0, n=200):
         raise ValueError("this flow is stable by Rayleigh's criterion (mu >= kappa^2)")
     up = 1.0 / h**2 + 1.0 / (2.0 * h * r)
     lo = 1.0 / h**2 - 1.0 / (2.0 * h * r)
-    L = np.diag(-2.0 / h**2 - 1.0 / r**2 - k * k) + np.diag(up[:-1], 1) + np.diag(lo[1:], -1)
-    L2 = L @ L
-    L2[0, 0] += lo[0] * 2.0 / h**2            # du/dr = 0: mirror point at the wall
-    L2[-1, -1] += up[-1] * 2.0 / h**2
-    Q = 2.0 * k * k * (A + B / r**2)[:, None] * np.linalg.solve(L, 2.0 * A * np.eye(n - 1))
-    ev = np.linalg.eigvals(np.linalg.solve(L2, Q))
+    diag = -2.0 / h**2 - 1.0 / r**2 - k * k
+    m = n - 1
+    omega_scale = 2.0 * k * k * (A + B / r**2)
+    if m <= 24:
+        L = np.diag(diag) + np.diag(up[:-1], 1) + np.diag(lo[1:], -1)
+        L2 = L @ L
+        L2[0, 0] += lo[0] * 2.0 / h**2
+        L2[-1, -1] += up[-1] * 2.0 / h**2
+        Q = omega_scale[:, None] * np.linalg.solve(L, 2.0 * A * np.eye(m))
+        ev = np.linalg.eigvals(np.linalg.solve(L2, Q))
+    else:
+        L_sp = diags([lo[1:], diag, up[:-1]], [-1, 0, 1], format="csc")
+        L2_sp = (L_sp @ L_sp).tolil()
+        L2_sp[0, 0] += lo[0] * 2.0 / h**2            # du/dr = 0: mirror point at the wall
+        L2_sp[-1, -1] += up[-1] * 2.0 / h**2
+        lu_L = splu(L_sp)
+        lu_L2 = splu(L2_sp.tocsc())
+
+        def matvec(x):
+            return lu_L2.solve(omega_scale * lu_L.solve(2.0 * A * x))
+
+        op = LinearOperator((m, m), matvec=matvec, dtype=float)
+        v0 = np.sin(math.pi * np.arange(1, n) / n)
+        ev = eigs(op, k=6, which="LR", v0=v0, tol=1e-12, return_eigenvectors=False)
     ev = ev[np.abs(ev.imag) < 1e-9 * np.abs(ev).max()].real
-    return 1.0 / ev.max()
+    return float(1.0 / ev.max())
 
 
 def taylor_critical(kappa, mu=0.0, n=200):
@@ -431,8 +494,21 @@ def taylor_critical(kappa, mu=0.0, n=200):
     ``Re_c = Omega_i R_i d / nu``, ``Ta_c = Omega_i^2 R_i d^3 / nu^2`` and ``k_c`` the critical
     axial wavenumber in units of ``1/d``, from a golden-section search over the wavenumber.
     """
-    ks = np.linspace(2.4, 4.0, 9)
+    ks = list(np.linspace(2.4, 4.0, 9))
     vals = [taylor_marginal(kappa, k, mu, n) for k in ks]
+    # Expand the bracket dynamically if the minimum lies on an endpoint (e.g. counter-rotating cylinders)
+    for _ in range(12):
+        i = int(np.argmin(vals))
+        if i == 0:
+            k_new = max(0.5 * ks[0], 0.1)
+            ks.insert(0, k_new)
+            vals.insert(0, taylor_marginal(kappa, k_new, mu, n))
+        elif i == len(ks) - 1:
+            k_new = ks[-1] + 1.0
+            ks.append(k_new)
+            vals.append(taylor_marginal(kappa, k_new, mu, n))
+        else:
+            break
     i = int(np.clip(np.argmin(vals), 1, len(ks) - 2))
     a, b, c = ks[i - 1], ks[i], ks[i + 1]
     fb = vals[i]
@@ -472,7 +548,9 @@ def eccentric_torques_numerical(kappa, eps, spacing=None):
         raise ValueError("need 0 < kappa < 1 and 0 <= eps < 1")
     gap = 1.0 - kappa
     e = eps * gap
-    h = spacing or min(0.04, gap * (1.0 - eps) / 3.0)
+    h = spacing if spacing is not None else min(0.04, gap * (1.0 - eps) / 3.0, 0.25 * kappa)
+    if not (math.isfinite(float(h)) and 0.0 < 2.0 * h < kappa):
+        raise ValueError("spacing must satisfy 0 < 2 * spacing < kappa")
 
     def circle(radius, centre, step):
         m = int(np.ceil(2.0 * np.pi * radius / step))
@@ -516,36 +594,56 @@ def heating_numerical(Na, n=1.0, walls="isothermal", n_y=400, tol=1e-12):
     ``m0 exp(-theta)``, ``theta = beta (T - T0)``.  The stress is uniform, so the shear rate
     is proportional to ``exp(theta / n)``, and the heat equation is
     ``theta'' = -Na s g(y)`` with ``g = exp(theta/n) / mean(exp(theta/n))`` and the stress
-    ratio ``s = mean(exp(theta/n))^(-n)``.  Solved by Newton's method on the grid values.
-    Returns ``(s, theta_max)``.
+    ratio ``s = mean(exp(theta/n))^(-n)``.  Solved by Newton's method with exact tridiagonal
+    plus rank-1 Sherman-Morrison steps.  Returns ``(s, theta_max)``.
     """
+    from scipy.linalg import solve_banded
+
+    if walls not in ("isothermal", "one_adiabatic"):
+        raise ValueError("walls must be 'isothermal' or 'one_adiabatic'")
+    if not (math.isfinite(float(Na)) and Na >= 0.0 and math.isfinite(float(n)) and n > 0.0):
+        raise ValueError("Na must be non-negative and n positive")
+    if n_y < 4:
+        raise ValueError("n_y must be at least 4")
     y = np.linspace(0.0, 1.0, n_y + 1)
     h = y[1] - y[0]
+    inv_h2 = 1.0 / (h * h)
     w = np.full(n_y + 1, h)
     w[[0, -1]] = 0.5 * h
+    m = n_y + 1
 
-    def residual(theta):
+    theta = np.zeros(m)
+    ab = np.zeros((3, m))
+    for _ in range(100):
         e = np.exp(theta / n)
         mean = float(np.sum(w * e))
-        res = np.empty_like(theta)
-        res[1:-1] = (theta[:-2] - 2.0 * theta[1:-1] + theta[2:]) / h**2 + Na * mean ** (-n - 1.0) * e[1:-1]
+        q = Na * mean ** (-n - 1.0) * e
+        res = np.empty(m)
+        res[1:-1] = (theta[:-2] - 2.0 * theta[1:-1] + theta[2:]) * inv_h2 + q[1:-1]
         if walls == "isothermal":
             res[0] = theta[0]
         else:                                  # insulated wall at y = 0 (second-order mirror condition)
-            res[0] = 2.0 * (theta[1] - theta[0]) / h**2 + Na * mean ** (-n - 1.0) * e[0]
+            res[0] = 2.0 * (theta[1] - theta[0]) * inv_h2 + q[0]
         res[-1] = theta[-1]
-        return res
 
-    theta = np.zeros(n_y + 1)
-    for _ in range(100):
-        r0 = residual(theta)
-        J = np.empty((theta.size, theta.size))
-        step = 1e-7
-        for j in range(theta.size):
-            t2 = theta.copy()
-            t2[j] += step
-            J[:, j] = (residual(t2) - r0) / step
-        delta = np.linalg.solve(J, r0)
+        # Exact Jacobian J = T - u v^T where T is tridiagonal and v = w * e
+        ab.fill(0.0)
+        ab[0, 2:] = inv_h2                     # T[i, i+1] for i = 1..m-2
+        ab[1, 1:-1] = -2.0 * inv_h2 + q[1:-1] / n
+        ab[2, :-2] = inv_h2                    # T[i, i-1] for i = 1..m-2
+        ab[1, -1] = 1.0                        # row m-1: theta[-1] = 0
+        u = np.zeros(m)
+        u[1:-1] = ((n + 1.0) / (n * mean)) * q[1:-1]
+        if walls == "isothermal":
+            ab[1, 0] = 1.0
+        else:
+            ab[1, 0] = -2.0 * inv_h2 + q[0] / n
+            ab[0, 1] = 2.0 * inv_h2
+            u[0] = ((n + 1.0) / (n * mean)) * q[0]
+        v = w * e
+        sol = solve_banded((1, 1), ab, np.column_stack((res, u)))
+        yr, yu = sol[:, 0], sol[:, 1]
+        delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
         theta = theta - delta
         if np.abs(delta).max() < tol * 1e2:
             break
@@ -636,30 +734,39 @@ def capillary_heating_numerical(Na, n=200, tol=1e-12):
     and the pressure gradient over its isothermal value is ``g/4`` with
     ``g = 1 / int_0^1 s^3 exp(phi) ds``.  Returns ``(g/4, phi at the centre, s, phi)``.
     """
+    from scipy.linalg import solve_banded
+
+    if not (math.isfinite(float(Na)) and Na >= 0.0):
+        raise ValueError("Na must be non-negative and finite")
+    if n < 4:
+        raise ValueError("n must be at least 4")
     h, s = _capillary_grid(n)
-    band = _capillary_diffusion(n)
-    A = np.zeros((n, n))
-    idx = np.arange(n)
-    A[idx, idx] = band[1]
-    A[idx[:-1], idx[:-1] + 1] = band[0][1:]
-    A[idx[1:], idx[1:] - 1] = band[2][:-1]
+    band0 = _capillary_diffusion(n)
+    sup, diag0, sub = band0[0, 1:], band0[1], band0[2, :-1]
 
     phi = np.zeros(n)
-    stages = [Na] if Na <= 2.0 else list(np.geomspace(2.0, Na, int(math.ceil(math.log2(Na / 2.0))) + 1))
+    stages = [Na] if Na <= 2.0 else list(np.geomspace(2.0, Na, math.ceil(math.log2(Na / 2.0)) + 1))
+    ab = band0.copy()
     for na in stages:                                # continuation in Na keeps Newton's method in range
         for _ in range(100):
             e = np.exp(phi)
-            g = 1.0 / np.sum(s**3 * e * h)
+            v = s**3 * e * h
+            g = 1.0 / float(np.sum(v))
             q = 0.25 * na * g * g * s**2 * e
-            r0 = A @ phi + q
-            J = A + np.diag(q) - 2.0 * g * np.outer(q, s**3 * e * h)
-            delta = np.linalg.solve(J, r0)
+            r0 = diag0 * phi + q
+            r0[:-1] += sup * phi[1:]
+            r0[1:] += sub * phi[:-1]
+            ab[1] = diag0 + q
+            u = 2.0 * g * q
+            sol = solve_banded((1, 1), ab, np.column_stack((r0, u)))
+            yr, yu = sol[:, 0], sol[:, 1]
+            delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
             phi = phi - delta
             if np.abs(delta).max() < tol * 1e2:
                 break
         else:
             raise RuntimeError("capillary_heating_numerical did not converge")
-    g = 1.0 / np.sum(s**3 * np.exp(phi) * h)
+    g = 1.0 / float(np.sum(s**3 * np.exp(phi) * h))
     centre = 1.5 * phi[0] - 0.5 * phi[1]
     return g / 4.0, float(centre), s, phi
 
@@ -682,6 +789,10 @@ def capillary_heating_developing(Na, zeta_end, n=100, n_steps=400, zeta_start=1e
     """
     from scipy.linalg import solve_banded
 
+    if not (math.isfinite(float(Na)) and Na >= 0.0 and math.isfinite(float(zeta_end)) and zeta_end > 0.0):
+        raise ValueError("Na must be non-negative and zeta_end positive")
+    if n < 4:
+        raise ValueError("n must be at least 4")
     h, s = _capillary_grid(n)
     band0 = _capillary_diffusion(n)
     if wall == "adiabatic":
@@ -693,7 +804,7 @@ def capillary_heating_developing(Na, zeta_end, n=100, n_steps=400, zeta_start=1e
     big = np.diff(zeta) > dz_max                   # geometric stations, then uniform ones of dz_max
     if big.any():
         first = int(np.argmax(big))
-        rest = int(math.ceil((zeta_end - zeta[first]) / dz_max))
+        rest = math.ceil((zeta_end - zeta[first]) / dz_max)
         zeta = np.concatenate([zeta[:first], np.linspace(zeta[first], zeta_end, rest + 1)])
 
     def flow(phi):
@@ -727,6 +838,8 @@ def capillary_heating_developing(Na, zeta_end, n=100, n_steps=400, zeta_start=1e
             phi = new
             if change < 1e-12:
                 break
+        else:
+            raise RuntimeError(f"capillary_heating_developing did not converge at zeta={zeta[k]:.4g}")
         g, u, e = flow(phi)
         local.append(g / 4.0)
         bulk.append(2.0 * np.sum(u * phi * s * h))
@@ -764,7 +877,7 @@ def duct_power_law_numerical(aspect, n=1.0, cells=24, tol=1e-10, max_iter=2000):
         raise ValueError("aspect must be at least 1 and n positive")
     ny = cells
     h = 0.5 / ny
-    nz = int(round(0.5 * aspect / h))
+    nz = round(0.5 * aspect / h)
     if abs(nz * h - 0.5 * aspect) > 1e-12:
         raise ValueError("aspect times cells must be an integer")
     y = (np.arange(ny) + 0.5) * h
@@ -805,7 +918,11 @@ def duct_power_law_numerical(aspect, n=1.0, cells=24, tol=1e-10, max_iter=2000):
             [diag.ravel(), -east_link.ravel()[:-1], -west.ravel()[1:], -north_link.ravel()[:-nz], -south.ravel()[nz:]],
             [0, 1, -1, nz, -nz], format="csc")
         new = spsolve(A, np.full(ny * nz, h * h)).reshape(ny, nz)
-        w = new if n >= 0.999 else 0.7 * new + 0.3 * w
+        if abs(n - 1.0) < 1e-3:
+            w = new
+        else:
+            omega = 0.7 if n < 1.0 else min(0.5, 1.0 / n)
+            w = omega * new + (1.0 - omega) * w
         q = 4.0 * w.sum() * h * h
         if abs(q - q_old) < tol * abs(q) and it > 3:
             break
@@ -826,37 +943,49 @@ def slit_heating_numerical(Na, cells=200, tol=1e-12):
     ``g = 1 / (3 int_0^1 s^2 exp(phi) ds)`` the pressure gradient over its isothermal value
     and ``Na = beta eta0 rate_a^2 H^2 / (4 k)``.  Returns ``(g, phi at the centre)``.
     """
+    from scipy.linalg import solve_banded
+
+    if not (math.isfinite(float(Na)) and Na >= 0.0):
+        raise ValueError("Na must be non-negative and finite")
+    if cells < 4:
+        raise ValueError("cells must be at least 4")
     n = cells
     h = 1.0 / n
+    inv_h2 = 1.0 / (h * h)
     s = (np.arange(n) + 0.5) * h
-    A = np.zeros((n, n))
-    idx = np.arange(n)
-    A[idx, idx] = -2.0 / h**2
-    A[idx[:-1], idx[:-1] + 1] = 1.0 / h**2
-    A[idx[1:], idx[1:] - 1] = 1.0 / h**2
-    A[0, 0] = -1.0 / h**2                           # symmetry at the centre
-    A[-1, -1] = -3.0 / h**2                         # wall value zero at half a cell
+    diag0 = np.full(n, -2.0 * inv_h2)
+    diag0[0] = -inv_h2                              # symmetry at the centre
+    diag0[-1] = -3.0 * inv_h2                       # wall value zero at half a cell
+    ab = np.zeros((3, n))
+    ab[0, 1:] = inv_h2
+    ab[2, :-1] = inv_h2
     phi = np.zeros(n)
-    stages = [Na] if Na <= 2.0 else list(np.geomspace(2.0, Na, int(math.ceil(math.log2(Na / 2.0))) + 1))
+    stages = [Na] if Na <= 2.0 else list(np.geomspace(2.0, Na, math.ceil(math.log2(Na / 2.0)) + 1))
     for na in stages:
         for _ in range(100):
             e = np.exp(phi)
-            g = 1.0 / (3.0 * np.sum(s**2 * e * h))
+            v = 3.0 * s**2 * e * h
+            g = 1.0 / float(np.sum(v))
             q = na * g * g * s**2 * e
-            r0 = A @ phi + q
-            J = A + np.diag(q) - 2.0 * g * np.outer(q, 3.0 * s**2 * e * h)
-            delta = np.linalg.solve(J, r0)
+            r0 = diag0 * phi + q
+            r0[:-1] += inv_h2 * phi[1:]
+            r0[1:] += inv_h2 * phi[:-1]
+            ab[1] = diag0 + q
+            u = 2.0 * g * q
+            sol = solve_banded((1, 1), ab, np.column_stack((r0, u)))
+            yr, yu = sol[:, 0], sol[:, 1]
+            delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
             phi = phi - delta
             if np.abs(delta).max() < tol * 1e2:
                 break
         else:
             raise RuntimeError("slit_heating_numerical did not converge")
-    g = 1.0 / (3.0 * np.sum(s**2 * np.exp(phi) * h))
+    g = 1.0 / float(np.sum(3.0 * s**2 * np.exp(phi) * h))
     return g, float(1.5 * phi[0] - 0.5 * phi[1])
 
 
 def tilt_pressure_numerical(n_r=400, e_small=1e-3, n_phi=64):
-    """Reynolds equation in a slightly tilted cone and plate, solved by finite differences.
+    """Reynolds equation in a slightly tilted cone and plate, solved by sparse finite differences.
 
     The gap is ``beta r (1 + e cos(phi))``, the lower surface turns at ``omega``, the
     pressure vanishes at the rim.  In units of ``eta omega / beta^2`` and ``R`` the equation is
@@ -865,6 +994,14 @@ def tilt_pressure_numerical(n_r=400, e_small=1e-3, n_phi=64):
     radius is ``exp(-12)``, where the regular solution has zero radial gradient.
     Returns ``(r, phi, p)`` with ``p`` already divided by ``e``.
     """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.linalg import spsolve
+
+    if n_r < 3 or n_phi < 4:
+        raise ValueError("n_r must be >= 3 and n_phi >= 4")
+    e_small = float(e_small)
+    if not (math.isfinite(e_small) and 0.0 < abs(e_small) < 1.0):
+        raise ValueError("e_small must satisfy 0 < |e_small| < 1")
     s = np.linspace(-12.0, 0.0, n_r)                 # s = ln r
     ds = s[1] - s[0]
     phi = np.arange(n_phi) * 2.0 * np.pi / n_phi
@@ -872,31 +1009,35 @@ def tilt_pressure_numerical(n_r=400, e_small=1e-3, n_phi=64):
     g = 1.0 + e_small * np.cos(phi)
     gh = 1.0 + e_small * np.cos(phi + 0.5 * dphi)    # g at phi + dphi/2
     n = n_r * n_phi
-    A = np.zeros((n, n))
-    b = np.zeros(n)
-    idx = lambda i, j: i * n_phi + (j % n_phi)
-    # in s: e^{-2s} d/ds(e^{3s} g^3 dp/ds) + e^{s} d/dphi(g^3 dp/dphi) = 6 e^{s} dg/dphi
-    # divide by e^{s}: e^{-3s} d/ds(e^{3s} g^3 dp/ds) + d/dphi(g^3 dp/dphi) = 6 dg/dphi
-    for i in range(n_r):
-        for j in range(n_phi):
-            row = idx(i, j)
-            if i == n_r - 1:
-                A[row, row] = 1.0                     # p = 0 at the rim
-                continue
-            wp = math.exp(-3.0 * s[i]) * math.exp(3.0 * (s[i] + 0.5 * ds)) * g[j] ** 3 / ds**2
-            wm = math.exp(-3.0 * s[i]) * math.exp(3.0 * (s[i] - 0.5 * ds)) * g[j] ** 3 / ds**2
-            if i == 0:
-                wm = 0.0                              # zero gradient at the inner end
-            else:
-                A[row, idx(i - 1, j)] += wm
-            A[row, idx(i + 1, j)] += wp
-            ap = gh[j] ** 3 / dphi**2
-            am = gh[(j - 1) % n_phi] ** 3 / dphi**2
-            A[row, idx(i, j + 1)] += ap
-            A[row, idx(i, j - 1)] += am
-            A[row, row] += -(wp + wm + ap + am)
-            b[row] = 6.0 * (gh[j] - gh[(j - 1) % n_phi]) / dphi
-    p = np.linalg.solve(A, b).reshape(n_r, n_phi)
+
+    ii = np.arange(n_r - 1)[:, None]
+    jj = np.arange(n_phi)[None, :]
+    row_int = (ii * n_phi + jj).ravel()
+    wp = np.broadcast_to(math.exp(1.5 * ds) * g**3 / ds**2, (n_r - 1, n_phi)).ravel()
+    wm_base = math.exp(-1.5 * ds) * g**3 / ds**2
+    wm = np.broadcast_to(wm_base, (n_r - 1, n_phi)).copy()
+    wm[0, :] = 0.0                                    # zero gradient at the inner end
+    wm_flat = wm.ravel()
+    ap = np.broadcast_to(gh**3 / dphi**2, (n_r - 1, n_phi)).ravel()
+    am = np.broadcast_to(np.roll(gh, 1) ** 3 / dphi**2, (n_r - 1, n_phi)).ravel()
+
+    # Interior rows: diagonal, +r, -r (i > 0), +phi, -phi
+    col_rp = ((ii + 1) * n_phi + jj).ravel()
+    row_rm = (np.arange(1, n_r - 1)[:, None] * n_phi + jj).ravel()
+    col_rm = (np.arange(0, n_r - 2)[:, None] * n_phi + jj).ravel()
+    val_rm = wm[1:, :].ravel()
+    col_pp = (ii * n_phi + ((jj + 1) % n_phi)).ravel()
+    col_pm = (ii * n_phi + ((jj - 1) % n_phi)).ravel()
+    row_rim = (n_r - 1) * n_phi + np.arange(n_phi)
+
+    rows = np.concatenate((row_int, row_int, row_rm, row_int, row_int, row_rim))
+    cols = np.concatenate((row_int, col_rp, col_rm, col_pp, col_pm, row_rim))
+    vals = np.concatenate((-(wp + wm_flat + ap + am), wp, val_rm, ap, am, np.ones(n_phi)))
+    A = coo_matrix((vals, (rows, cols)), shape=(n, n)).tocsr()
+
+    b = np.zeros((n_r, n_phi))
+    b[:-1, :] = 6.0 * (gh - np.roll(gh, 1)) / dphi
+    p = spsolve(A, b.ravel()).reshape(n_r, n_phi)
     return np.exp(s), phi, p / e_small
 
 
@@ -908,6 +1049,11 @@ def tilt_torques_numerical(e, n_r=160, n_phi=48):
     ``eta omega / beta``.  The radial integral uses the same rule for the ideal torque, so
     that its discretisation error cancels.
     """
+    e = float(e)
+    if not (math.isfinite(e) and abs(e) < 1.0):
+        raise ValueError("e must satisfy |e| < 1")
+    if e == 0.0:
+        return 1.0, 1.0
     r, phi, p = tilt_pressure_numerical(n_r=n_r, n_phi=n_phi, e_small=e)
     p = p * e
     g = 1.0 + e * np.cos(phi)
@@ -929,36 +1075,43 @@ def rotor_with_liquid_inertia(t, motor_torque, I, R, h, eta, rho, nodes=81, subs
     The liquid turns at ``Omega(z, t)`` with ``rho dOmega/dt = eta d2Omega/dz2``, at rest on
     the fixed disk ``z = 0`` and with the rotor at ``z = h``.  The rotor obeys
     ``I w' = M(t) - (pi R^4 / 2) eta dOmega/dz`` at ``z = h``.  Finite volumes in ``z``,
-    Crank-Nicolson in time; the rotor is the last unknown.
+    Crank-Nicolson in time via banded tridiagonal solves; the rotor is the last unknown.
     """
+    from scipy.linalg import solve_banded
+
     t = np.asarray(t, dtype=float)
     n = nodes
     dz = h / (n - 1)
     c = math.pi * R**4 / 2.0
     # unknowns: Omega_1 ... Omega_{n-2} (interior), w (rotor = Omega_{n-1}); Omega_0 = 0
     m = n - 1
-    A = np.zeros((m, m))
-    for i in range(m - 1):                      # interior node i + 1
-        A[i, i] = -2.0 * eta / (rho * dz**2)
-        if i > 0:
-            A[i, i - 1] = eta / (rho * dz**2)
-        A[i, i + 1] = eta / (rho * dz**2)
-    # rotor with the half cell of liquid next to it: (I + c rho dz / 2) w' = M - c eta (w - Omega_{n-2}) / dz
+    nu_h2 = eta / (rho * dz * dz)
     inertia = I + c * rho * dz / 2.0
-    A[m - 1, m - 1] = -c * eta / dz / inertia
-    A[m - 1, m - 2] = c * eta / dz / inertia
+    rotor_couple = c * eta / dz / inertia
+
+    diag = np.full(m, -2.0 * nu_h2)
+    diag[-1] = -rotor_couple
+    sup = np.full(m - 1, nu_h2)
+    sub = np.full(m - 1, nu_h2)
+    sub[-1] = rotor_couple
+
     y = np.zeros(m)
-    out = [0.0]
-    eye = np.eye(m)
+    out = np.empty(t.size, dtype=float)
+    out[0] = 0.0
+    ab_left = np.zeros((3, m))
     for k in range(t.size - 1):
-        dt = (t[k + 1] - t[k]) / substeps
-        left = np.linalg.inv(eye - 0.5 * dt * A)
-        step = left @ (eye + 0.5 * dt * A)
-        time = t[k]
+        dt = float(t[k + 1] - t[k]) / substeps
+        half_dt = 0.5 * dt
+        ab_left[0, 1:] = -half_dt * sup
+        ab_left[1, :] = 1.0 - half_dt * diag
+        ab_left[2, :-1] = -half_dt * sub
+        time = float(t[k])
         for _ in range(substeps):
-            f = np.zeros(m)
-            f[m - 1] = 0.5 * (motor_torque(time) + motor_torque(time + dt)) / inertia
-            y = step @ y + left @ (dt * f)
+            rhs = y + half_dt * (diag * y)
+            rhs[:-1] += half_dt * sup * y[1:]
+            rhs[1:] += half_dt * sub * y[:-1]
+            rhs[-1] += half_dt * (motor_torque(time) + motor_torque(time + dt)) / inertia
+            y = solve_banded((1, 1), ab_left, rhs)
             time += dt
-        out.append(y[m - 1])
-    return np.array(out)
+        out[k + 1] = y[-1]
+    return out

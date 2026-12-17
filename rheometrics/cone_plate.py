@@ -21,7 +21,7 @@ BETA_MAX = 0.35
 
 def _beta(beta):
     b = np.asarray(beta, dtype=float)
-    if np.any(b <= 0.0) or np.any(b > BETA_MAX):
+    if np.any(~np.isfinite(b)) or np.any(b <= 0.0) or np.any(b > BETA_MAX):
         raise ValueError(f"the cone angle must lie in (0, {BETA_MAX}] rad")
     return b
 
@@ -45,17 +45,23 @@ def newtonian_angle_function(beta):
     """``g(beta) = Omega eta / tau_plate`` for a Newtonian liquid.
 
     From ``d omega / d theta = (tau_plate / eta) / sin^3(theta)``:
-    ``g = (1/2) [cot(t) / sin(t) - ln tan(t/2)]`` at ``t = pi/2 - beta``.  ``g -> beta`` for small angles.
+    ``g = (1/2) [sin(beta) / cos^2(beta) + arctanh(sin(beta))]``.  ``g -> beta`` for small angles.
     """
     b = _beta(beta)
-    t = 0.5 * math.pi - b
-    return 0.5 * (np.cos(t) / np.sin(t) ** 2 - np.log(np.tan(0.5 * t)))
+    s = np.sin(b)
+    return 0.5 * (s / np.cos(b) ** 2 + np.arctanh(s))
 
 
 def newtonian_rate_error(beta):
     """``(Omega / beta) / (true shear rate at the plate) - 1`` for a Newtonian liquid."""
     b = _beta(beta)
-    return newtonian_angle_function(b) / b - 1.0
+    small = b < 1e-3
+    b2 = b * b
+    taylor = b2 * (0.5 + b2 * (11.0 / 40.0 + b2 * (241.0 / 1680.0)))
+    safe_b = np.where(small, 0.1, b)
+    exact = newtonian_angle_function(safe_b) / safe_b - 1.0
+    out = np.where(small, taylor, exact)
+    return float(out) if b.ndim == 0 else out
 
 
 def angular_velocity(tau_plate, beta, rate_of_stress, n_quad=64):
@@ -102,17 +108,23 @@ def torque_ratio_gap_error(delta):
     only ``delta >= 0`` is accepted).  ``3 int_0^1 x^3 / (x + delta) dx``.
     """
     d = np.asarray(delta, dtype=float)
-    if np.any(d < 0):
-        raise ValueError("delta must not be negative")
-    safe = np.maximum(d, 1e-300)
-    return np.where(d == 0, 1.0, 3.0 * (1.0 / 3.0 - safe / 2.0 + safe**2 - safe**3 * np.log1p(1.0 / safe)))
+    if np.any(~np.isfinite(d)) or np.any(d < 0.0):
+        raise ValueError("delta must be non-negative and finite")
+    large = d > 10.0
+    u = 1.0 / np.where(large, d, 10.0)
+    k = np.arange(15, dtype=float)
+    series = 3.0 * np.sum(((-1.0) ** k / (k + 4.0)) * (u[..., None] ** (k + 1.0)), axis=-1)
+    safe = np.where((d == 0.0) | large, 1.0, d)
+    exact = 3.0 * (1.0 / 3.0 - safe / 2.0 + safe**2 - safe**3 * np.log1p(1.0 / safe))
+    out = np.where(d == 0.0, 1.0, np.where(large, series, exact))
+    return float(out) if d.ndim == 0 else out
 
 
 def torque_ratio_truncation(x_t):
     """Torque of a cone truncated at the radius ``x_t R`` (flat inside), relative to the ideal
     torque (Newtonian): ``1 - x_t^3 / 4``."""
     x = np.asarray(x_t, dtype=float)
-    if np.any(x < 0) or np.any(x > 1):
+    if np.any(~np.isfinite(x)) or np.any(x < 0.0) or np.any(x > 1.0):
         raise ValueError("x_t must lie in [0, 1]")
     return 1.0 - 0.25 * x**3
 

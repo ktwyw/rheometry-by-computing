@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 
-G_ACC = 9.80665
+from .falling_ball import G as G_ACC
 
 
 # ---------------------------------------------------------------------------------------
@@ -68,34 +68,57 @@ def weight_stress(delta_rho, L, g=G_ACC):
 # ---------------------------------------------------------------------------------------
 # Maxwell liquid (upper-convected) in uniaxial extension
 # ---------------------------------------------------------------------------------------
+def _phi1(x):
+    """Evaluate ``(1 - exp(-x)) / x`` stably for scalar or array ``x``."""
+    x_arr = np.asarray(x, dtype=float)
+    small = np.abs(x_arr) < 1e-6
+    safe = np.where(small, 1.0, x_arr)
+    exact = -np.expm1(-safe) / safe
+    taylor = 1.0 - x_arr * (0.5 - x_arr * (1.0 / 6.0 - x_arr * (1.0 / 24.0 - x_arr / 120.0)))
+    out = np.where(small, taylor, exact)
+    return out if np.ndim(x) else float(out)
+
+
 def maxwell_stress_growth(t, rate, G, lam):
     """Polymer stresses ``(tau_zz, tau_rr)`` after the start of extension at a constant rate."""
-    t = np.asarray(t, dtype=float)
-    a, b = 1.0 - 2.0 * lam * rate, 1.0 + lam * rate
-    if abs(a) < 1e-12:
-        zz = 2.0 * G * rate * t
-    else:
-        zz = 2.0 * G * lam * rate / a * (1.0 - np.exp(-a * t / lam))
-    rr = -G * lam * rate / b * (1.0 - np.exp(-b * t / lam))
+    if not (math.isfinite(float(lam)) and lam > 0.0):
+        raise ValueError("lam must be positive and finite")
+    t_arr = np.asarray(t, dtype=float)
+    rate_arr = np.asarray(rate, dtype=float)
+    xa = (1.0 - 2.0 * lam * rate_arr) * t_arr / lam
+    xb = (1.0 + lam * rate_arr) * t_arr / lam
+    zz = 2.0 * G * rate_arr * t_arr * _phi1(xa)
+    rr = -G * rate_arr * t_arr * _phi1(xb)
     return zz, rr
 
 
 def maxwell_viscosity_growth(t, rate, G, lam, eta_s=0.0):
     """Transient extensional viscosity ``(tau_zz - tau_rr) / rate + 3 eta_s``; modes may be arrays."""
-    G, lam = np.atleast_1d(np.asarray(G, dtype=float)), np.atleast_1d(np.asarray(lam, dtype=float))
-    total = 3.0 * eta_s * np.ones_like(np.asarray(t, dtype=float))
-    for g, l in zip(G, lam):
-        zz, rr = maxwell_stress_growth(t, rate, g, l)
-        total = total + (zz - rr) / rate
-    return total
+    G_arr = np.atleast_1d(np.asarray(G, dtype=float))
+    lam_arr = np.atleast_1d(np.asarray(lam, dtype=float))
+    if G_arr.size != lam_arr.size:
+        raise ValueError("G and lam must have the same length")
+    if np.any(~np.isfinite(lam_arr)) or np.any(lam_arr <= 0.0):
+        raise ValueError("lam must be positive and finite")
+    t_arr = np.asarray(t, dtype=float)
+    rate_arr = np.asarray(rate, dtype=float)
+    total = 3.0 * eta_s * np.ones(np.broadcast_shapes(t_arr.shape, rate_arr.shape), dtype=float)
+    for g, l in zip(G_arr, lam_arr, strict=True):
+        xa = (1.0 - 2.0 * l * rate_arr) * t_arr / l
+        xb = (1.0 + l * rate_arr) * t_arr / l
+        total = total + g * t_arr * (2.0 * _phi1(xa) + _phi1(xb))
+    return total if (np.ndim(t) or np.ndim(rate)) else float(total)
 
 
 def maxwell_viscosity_steady(rate, G, lam, eta_s=0.0):
-    """Steady extensional viscosity ``3 G lam / ((1 - 2 lam rate)(1 + lam rate)) + 3 eta_s`` for ``lam rate < 1/2``."""
+    """Steady extensional viscosity ``3 G lam / ((1 - 2 lam rate)(1 + lam rate)) + 3 eta_s`` for ``-1 < lam rate < 1/2``."""
+    if not (math.isfinite(float(lam)) and lam > 0.0):
+        raise ValueError("lam must be positive and finite")
     rate = np.asarray(rate, dtype=float)
-    if np.any(lam * rate >= 0.5):
-        raise ValueError("no steady state for lam * rate >= 1/2")
-    return 3.0 * G * lam / ((1.0 - 2.0 * lam * rate) * (1.0 + lam * rate)) + 3.0 * eta_s
+    wi = lam * rate
+    if np.any(~np.isfinite(wi)) or np.any(wi >= 0.5) or np.any(wi <= -1.0):
+        raise ValueError("no steady state outside -1 < lam * rate < 1/2")
+    return 3.0 * G * lam / ((1.0 - 2.0 * wi) * (1.0 + wi)) + 3.0 * eta_s
 
 
 # ---------------------------------------------------------------------------------------
@@ -111,6 +134,8 @@ def newtonian_slices(L, area0, length0, viscosity=None):
     """
     area0, length0 = np.asarray(area0, dtype=float), np.asarray(length0, dtype=float)
     eta = np.ones_like(area0) if viscosity is None else np.asarray(viscosity, dtype=float)
+    if np.any(area0 <= 0.0) or np.any(length0 <= 0.0) or np.any(eta <= 0.0):
+        raise ValueError("area0, length0 and viscosity must be positive")
     vol = area0 * length0
     if L < length0.sum():
         raise ValueError("L must not be smaller than the initial length")
@@ -121,6 +146,8 @@ def newtonian_slices(L, area0, length0, viscosity=None):
             lo = mid
         else:
             hi = mid
+        if hi - lo <= 1e-15 * max(hi, 1.0):
+            break
     Q = 0.5 * (lo + hi)
     return area0 - Q / eta, Q
 
@@ -154,18 +181,27 @@ def simulate_slices(t, rate, area0, length0, model="newtonian", lam=1.0, modulus
     ``area`` (times by slices), ``force`` and ``strain`` (nominal).
     """
     t = np.asarray(t, dtype=float)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite and strictly increasing with at least two points")
+    if substeps < 1:
+        raise ValueError("substeps must be at least 1")
     area0, length0 = np.asarray(area0, dtype=float), np.asarray(length0, dtype=float)
     rel = np.ones_like(area0) if viscosity is None else np.asarray(viscosity, dtype=float)
+    if np.any(area0 <= 0.0) or np.any(length0 <= 0.0) or np.any(rel <= 0.0):
+        raise ValueError("area0, length0 and viscosity must be positive")
     vol = area0 * length0
     L0 = length0.sum()
     n = area0.size
     if model not in ("newtonian", "maxwell"):
         raise ValueError("model must be 'newtonian' or 'maxwell'")
+    if model == "maxwell" and not (math.isfinite(float(lam)) and lam > 0.0):
+        raise ValueError("lam must be positive and finite for the Maxwell model")
+    t0 = float(t[0])
 
     def split(time, y):
         A = np.exp(y[:n])
         ell = vol / A
-        dL = rate * L0 * math.exp(rate * time)
+        dL = rate * L0 * math.exp(rate * (time - t0))
         if model == "newtonian":
             F = dL / np.sum(ell / (3.0 * rel * A))
             return A, F / (3.0 * rel * A), F, None
@@ -176,7 +212,7 @@ def simulate_slices(t, rate, area0, length0, model="newtonian", lam=1.0, modulus
         return A, (dF / A + relax) / den, y[-1], dF
 
     def rhs(time, y):
-        A, e, F, dF = split(time, y)
+        _A, e, _F, dF = split(time, y)
         if model == "newtonian":
             return -e
         zz, rr = y[n:2 * n], y[2 * n:3 * n]

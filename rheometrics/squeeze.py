@@ -23,7 +23,12 @@ def stefan_force(eta, R, H, closing_rate):
 
 def stefan_thickness(t, H0, f, R, eta):
     """Gap under a constant force for a Newtonian liquid, ``H0 / sqrt(1 + 4 f H0^2 t / (3 pi R^4 eta))``."""
-    return H0 / np.sqrt(1.0 + 4.0 * f * H0**2 * np.asarray(t, dtype=float) / (3.0 * math.pi * R**4 * eta))
+    t_arr = np.asarray(t, dtype=float)
+    if np.any(~np.isfinite(t_arr)) or np.any(t_arr < 0.0):
+        raise ValueError("t must be finite and non-negative")
+    if not (H0 > 0 and f >= 0 and R > 0 and eta > 0):
+        raise ValueError("H0, R, eta must be positive and f non-negative")
+    return H0 / np.sqrt(1.0 + 4.0 * f * H0**2 * t_arr / (3.0 * math.pi * R**4 * eta))
 
 
 def constant_volume_force(eta, V, H, closing_rate, extension=True):
@@ -45,9 +50,14 @@ def power_law_force(m, n, R, H, closing_rate):
 
 def power_law_thickness(t, H0, f, R, m, n):
     """Gap under a constant force for a power-law liquid, in closed form."""
+    t_arr = np.asarray(t, dtype=float)
+    if np.any(~np.isfinite(t_arr)) or np.any(t_arr < 0.0):
+        raise ValueError("t must be finite and non-negative")
+    if not (H0 > 0 and f >= 0 and R > 0 and m > 0 and n > 0):
+        raise ValueError("H0, R, m, n must be positive and f non-negative")
     A = (f * (n + 3.0) / (2.0 * math.pi * m * R ** (n + 3.0))) ** (1.0 / n) * n / (2.0 * n + 1.0)
     p = 1.0 + 1.0 / n
-    return (H0 ** (-p) + p * A * np.asarray(t, dtype=float)) ** (-1.0 / p)
+    return (H0 ** (-p) + p * A * t_arr) ** (-1.0 / p)
 
 
 def edge_apparent_rate(R, H, closing_rate):
@@ -60,24 +70,39 @@ def force_general(R, H, closing_rate, stress_of_apparent_rate, n_quad=64):
 
     ``f = (2 pi R^3 / H) int_0^1 x^2 tau_w(g_R x) dx`` with ``g_R`` the apparent rate at the rim.
     """
-    g = np.atleast_1d(edge_apparent_rate(R, H, closing_rate))
+    if not (math.isfinite(R) and R > 0.0):
+        raise ValueError("R must be positive and finite")
+    H_arr = np.asarray(H, dtype=float)
+    if np.any(~np.isfinite(H_arr)) or np.any(H_arr <= 0.0):
+        raise ValueError("H must be positive and finite")
+    g = np.atleast_1d(edge_apparent_rate(R, H_arr, closing_rate))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
-    integral = np.array([np.sum(x**2 * stress_of_apparent_rate(gi * x) * w) for gi in g])
-    return 2.0 * math.pi * R**3 / np.atleast_1d(np.asarray(H, dtype=float)) * integral
+    integral = np.array([np.sum(x**2 * stress_of_apparent_rate(gi * x) * w) for gi in g.ravel()]).reshape(g.shape)
+    return 2.0 * math.pi * R**3 / np.atleast_1d(H_arr) * integral
 
 
 def closing_rate_general(f, R, H, stress_of_apparent_rate, rate_max=1.0):
     """Closing rate ``-dH/dt`` at the force ``f`` and gap ``H``, by bisection in the logarithm of the rate."""
+    if not (math.isfinite(f) and f > 0.0 and math.isfinite(R) and R > 0.0 and math.isfinite(H) and H > 0.0 and math.isfinite(rate_max) and rate_max > 0.0):
+        raise ValueError("f, R, H and rate_max must be positive and finite")
     lo, hi = 1e-30, rate_max
-    while force_general(R, H, hi, stress_of_apparent_rate)[0] < f:
+    if force_general(R, H, lo, stress_of_apparent_rate)[0] > f:
+        raise ValueError("the force is below the minimum force on the bracket")
+    for _ in range(300):
+        if force_general(R, H, hi, stress_of_apparent_rate)[0] >= f:
+            break
         hi *= 10.0
+    else:
+        raise ValueError("closing_rate_general could not bracket the force f")
     for _ in range(200):
         mid = math.sqrt(lo * hi)
         if force_general(R, H, mid, stress_of_apparent_rate)[0] < f:
             lo = mid
         else:
             hi = mid
+        if hi - lo <= 1e-15 * hi:
+            break
     return math.sqrt(lo * hi)
 
 
@@ -97,6 +122,10 @@ def simulate_constant_force(f, R, H0, t, stress_of_apparent_rate, g_range=(1e-8,
     Returns ``(H, closing rate)`` at the times ``t``.
     """
     t = np.asarray(t, dtype=float)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or t[0] != 0.0 or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite, strictly increasing and start at 0")
+    if not (math.isfinite(f) and f > 0.0 and math.isfinite(R) and R > 0.0 and math.isfinite(H0) and H0 > 0.0):
+        raise ValueError("f, R and H0 must be positive and finite")
     log_g = np.linspace(math.log(g_range[0]), math.log(g_range[1]), n_table)
     log_phi = np.log(force_function(np.exp(log_g), stress_of_apparent_rate))
 
@@ -140,11 +169,29 @@ def flow_curve_from_squeeze(f, R, H, closing_rate):
     function ``f H / (2 pi R^3)`` against the apparent rate, the second converts the
     apparent rate to the true wall rate as in a slit.  ``f`` may be a constant or an array.
     """
+    if not (math.isfinite(R) and R > 0.0):
+        raise ValueError("R must be positive and finite")
     H, rate = np.asarray(H, dtype=float), np.asarray(closing_rate, dtype=float)
+    f_arr = np.asarray(f, dtype=float)
+    if (
+        H.ndim != 1
+        or rate.ndim != 1
+        or H.size != rate.size
+        or H.size < 3
+        or np.any(~np.isfinite(H))
+        or np.any(~np.isfinite(rate))
+        or np.any(~np.isfinite(f_arr))
+        or np.any(H <= 0.0)
+        or np.any(rate <= 0.0)
+        or np.any(f_arr <= 0.0)
+    ):
+        raise ValueError("at least three finite positive points for H, closing_rate and f are needed")
     g = edge_apparent_rate(R, H, rate)
-    phi = np.asarray(f, dtype=float) * H / (2.0 * math.pi * R**3)
+    phi = f_arr * H / (2.0 * math.pi * R**3)
     order = np.argsort(g)
     g, phi = g[order], phi[order]
+    if np.any(np.diff(g) <= 0.0):
+        raise ValueError("apparent shear rates must be strictly distinct")
     tau = phi * (3.0 + np.gradient(np.log(phi), np.log(g), edge_order=2))
     true_rate = g * (2.0 + np.gradient(np.log(g), np.log(tau), edge_order=2)) / 3.0
     return true_rate, tau / true_rate, g, tau
@@ -152,7 +199,22 @@ def flow_curve_from_squeeze(f, R, H, closing_rate):
 
 def power_law_index_from_squeeze(H, closing_rate):
     """Power-law index from a constant-force run: ``1/n = d ln(-dH/dt) / d ln H - 2``."""
-    slope = np.gradient(np.log(np.asarray(closing_rate, dtype=float)), np.log(np.asarray(H, dtype=float)), edge_order=2)
+    H_arr, rate_arr = np.asarray(H, dtype=float), np.asarray(closing_rate, dtype=float)
+    if (
+        H_arr.ndim != 1
+        or rate_arr.ndim != 1
+        or H_arr.size != rate_arr.size
+        or H_arr.size < 3
+        or np.any(~np.isfinite(H_arr))
+        or np.any(~np.isfinite(rate_arr))
+        or np.any(H_arr <= 0.0)
+        or np.any(rate_arr <= 0.0)
+        or np.any(np.diff(H_arr) == 0.0)
+    ):
+        raise ValueError("at least three finite positive points with distinct H are needed")
+    slope = np.gradient(np.log(rate_arr), np.log(H_arr), edge_order=2)
+    if np.any(slope == 2.0):
+        raise ValueError("d ln(-dH/dt) / d ln H equals 2: power-law index is undefined")
     return 1.0 / (slope - 2.0)
 
 

@@ -3,7 +3,9 @@ import math
 import numpy as np
 import pytest
 
-from rheometrics import normalforce as nf, reference as ref, squeeze as sq
+from rheometrics import normalforce as nf
+from rheometrics import reference as ref
+from rheometrics import squeeze as sq
 
 R, BETA, ETA = 12.5e-3, 0.1, 5.0e4
 

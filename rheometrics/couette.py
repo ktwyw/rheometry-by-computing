@@ -18,20 +18,33 @@ import numpy as np
 
 
 def _kappa(kappa):
+    if isinstance(kappa, (bool, np.bool_)):
+        raise ValueError("kappa = R_i / R_o must lie in (0, 1)")
     k = float(kappa)
-    if not 0.0 < k < 1.0:
+    if not math.isfinite(k) or not 0.0 < k < 1.0:
         raise ValueError("kappa = R_i / R_o must lie in (0, 1)")
     return k
 
 
+def _check_at(at: str) -> str:
+    if at not in ("bob", "cup"):
+        raise ValueError(f"at must be 'bob' or 'cup', got {at!r}")
+    return at
+
+
 def stress(M, r, L):
     """Shear stress at radius ``r`` from the torque ``M`` on a length ``L`` (Pa)."""
-    return np.asarray(M, dtype=float) / (2.0 * math.pi * np.asarray(r, dtype=float) ** 2 * L)
+    r_arr = np.asarray(r, dtype=float)
+    L_arr = np.asarray(L, dtype=float)
+    if np.any(~np.isfinite(r_arr)) or np.any(r_arr <= 0.0) or np.any(~np.isfinite(L_arr)) or np.any(L_arr <= 0.0):
+        raise ValueError("r and L must be positive and finite")
+    return np.asarray(M, dtype=float) / (2.0 * math.pi * r_arr**2 * L_arr)
 
 
 def rate_newtonian(Omega, kappa, at="bob"):
     """Shear rate of a Newtonian liquid at the bob (or at the cup), ``2 Omega / (1 - kappa^2)``."""
     k = _kappa(kappa)
+    _check_at(at)
     rate = 2.0 * np.asarray(Omega, dtype=float) / (1.0 - k * k)
     return rate if at == "bob" else rate * k * k
 
@@ -45,11 +58,14 @@ def rate_narrow_gap(Omega, kappa):
 def rate_power_law(Omega, kappa, n, at="bob"):
     """Shear rate of a power-law liquid of index ``n`` at the bob (or at the cup)."""
     k = _kappa(kappa)
+    _check_at(at)
     n = np.asarray(n, dtype=float)
-    if np.any(n <= 0):
-        raise ValueError("the power-law index must be positive")
-    rate = 2.0 * np.asarray(Omega, dtype=float) / (n * (1.0 - k ** (2.0 / n)))
-    return rate if at == "bob" else rate * k ** (2.0 / n)
+    if np.any(~np.isfinite(n)) or np.any(n <= 0.0):
+        raise ValueError("the power-law index must be positive and finite")
+    expo = 2.0 * math.log(k) / n
+    denom = -np.expm1(expo)
+    rate = 2.0 * np.asarray(Omega, dtype=float) / (n * denom)
+    return rate if at == "bob" else rate * np.exp(expo)
 
 
 def angular_velocity(tau_bob, kappa, rate_of_stress, n_quad=64):
@@ -61,8 +77,8 @@ def angular_velocity(tau_bob, kappa, rate_of_stress, n_quad=64):
     """
     k = _kappa(kappa)
     tau_bob = np.atleast_1d(np.asarray(tau_bob, dtype=float))
-    if np.any(tau_bob <= 0):
-        raise ValueError("the stress on the bob must be positive")
+    if np.any(~np.isfinite(tau_bob)) or np.any(tau_bob <= 0.0):
+        raise ValueError("the stress on the bob must be positive and finite")
     x, w = np.polynomial.legendre.leggauss(n_quad)
     span = -2.0 * math.log(k)                       # ln(tau_bob / tau_cup)
     ln_tau = np.log(tau_bob)[:, None] - 0.5 * span * (1.0 - x)[None, :]
@@ -73,12 +89,21 @@ def angular_velocity(tau_bob, kappa, rate_of_stress, n_quad=64):
 def log_slope(tau, Omega):
     """Local slope ``m = d ln Omega / d ln tau`` of torque-speed data (second-order differences)."""
     tau, Omega = np.asarray(tau, dtype=float), np.asarray(Omega, dtype=float)
-    if tau.size < 3 or np.any(np.diff(tau) <= 0) or np.any(Omega <= 0):
-        raise ValueError("at least three points with increasing stress and positive speed are needed")
+    if (
+        tau.ndim != 1
+        or tau.shape != Omega.shape
+        or tau.size < 3
+        or np.any(~np.isfinite(tau))
+        or np.any(~np.isfinite(Omega))
+        or np.any(tau <= 0.0)
+        or np.any(np.diff(tau) <= 0.0)
+        or np.any(Omega <= 0.0)
+    ):
+        raise ValueError("at least three finite points with positive increasing stress and positive speed are needed")
     return np.gradient(np.log(Omega), np.log(tau), edge_order=2)
 
 
-def rate_from_data(tau_bob, Omega, kappa, method="series", terms=200):
+def rate_from_data(tau_bob, Omega, kappa, method="series", terms=None):
     """Shear rate at the bob from torque-speed data ``(tau_bob, Omega)``.
 
     Methods
@@ -100,27 +125,39 @@ def rate_from_data(tau_bob, Omega, kappa, method="series", terms=200):
     if method == "narrow":
         return rate_narrow_gap(Omega, k)
     m = log_slope(tau_bob, Omega)
-    if method == "power_law":
-        return 2.0 * Omega * m / (1.0 - k ** (2.0 * m))
     ln_s = -math.log(k)
+    if method == "power_law":
+        if np.any(m <= 0.0):
+            raise ValueError("power_law reduction requires positive log-slope m = d ln Omega / d ln tau")
+        return 2.0 * Omega * m / (-np.expm1(-2.0 * m * ln_s))
     if method == "krieger_elrod":
         m_prime = np.gradient(m, np.log(tau_bob), edge_order=2)
         return Omega / ln_s * (1.0 + m * ln_s + ln_s**2 * (m * m + m_prime) / 3.0)
     if method != "series":
         raise ValueError("unknown method")
     ln_tau, ln_Om = np.log(tau_bob), np.log(Omega)
-    m0 = m[0]
+    m0 = float(m[0])
+    if m0 <= 0.0:
+        raise ValueError("series reduction requires positive low-stress slope m[0]")
+    step = 2.0 * ln_s
     rate = np.zeros_like(Omega)
     for j in range(tau_bob.size):
         total = 0.0
-        for i in range(terms):
-            lt = ln_tau[j] - 2.0 * i * ln_s
-            if lt < ln_tau[0]:
-                # power-law continuation: the remaining terms form a geometric series
-                Om_here = math.exp(ln_Om[0] + m0 * (lt - ln_tau[0]))
-                total += 2.0 * Om_here * m0 / (1.0 - k ** (2.0 * m0))
-                break
-            total += 2.0 * math.exp(np.interp(lt, ln_tau, ln_Om)) * np.interp(lt, ln_tau, m)
+        n_full = math.floor((ln_tau[j] - ln_tau[0]) / step) + 1
+        n_loop = n_full if terms is None else min(int(terms), n_full)
+        for i in range(n_loop):
+            lt = ln_tau[j] - i * step
+            total += 2.0 * math.exp(float(np.interp(lt, ln_tau, ln_Om))) * float(np.interp(lt, ln_tau, m))
+        lt_tail = ln_tau[j] - n_loop * step
+        if lt_tail < ln_tau[0]:
+            Om_here = math.exp(ln_Om[0] + m0 * (lt_tail - ln_tau[0]))
+            total += 2.0 * Om_here * m0 / (-math.expm1(-2.0 * m0 * ln_s))
+        else:
+            m_tail = float(np.interp(lt_tail, ln_tau, m))
+            if m_tail <= 0.0:
+                raise ValueError("non-positive slope encountered at series truncation tail")
+            Om_here = math.exp(float(np.interp(lt_tail, ln_tau, ln_Om)))
+            total += 2.0 * Om_here * m_tail / (-math.expm1(-2.0 * m_tail * ln_s))
         rate[j] = total
     return rate
 
@@ -128,7 +165,8 @@ def rate_from_data(tau_bob, Omega, kappa, method="series", terms=200):
 def ellis_rate(tau, eta0, tau_half, alpha):
     """Flow curve of the Ellis model, ``rate = (tau / eta0) (1 + (tau / tau_half)^(alpha - 1))``."""
     tau = np.asarray(tau, dtype=float)
-    return tau / eta0 * (1.0 + (tau / tau_half) ** (alpha - 1.0))
+    safe = np.where(tau == 0.0, 1.0, tau)
+    return np.where(tau == 0.0, 0.0, tau / eta0 * (1.0 + (safe / tau_half) ** (alpha - 1.0)))
 
 
 def bingham_rate(tau, tau_y, eta_p):
@@ -146,9 +184,11 @@ def end_length_disk_estimate(kappa, gap_over_Ri):
 
 def ellis_stress(rate, eta0, tau_half, alpha):
     """Stress of the Ellis model at a given shear rate, by bisection on :func:`ellis_rate`."""
+    if eta0 <= 0.0 or tau_half <= 0.0 or alpha <= 0.0:
+        raise ValueError("eta0, tau_half and alpha must be positive")
     rate = np.asarray(rate, dtype=float)
-    if np.any(rate < 0):
-        raise ValueError("the shear rate must not be negative")
+    if np.any(~np.isfinite(rate)) or np.any(rate < 0.0):
+        raise ValueError("the shear rate must be non-negative and finite")
     lo = np.zeros_like(rate)
     hi = np.maximum(eta0 * rate, 1e-300)          # the Newtonian stress is an upper bound
     for _ in range(200):
@@ -156,4 +196,6 @@ def ellis_stress(rate, eta0, tau_half, alpha):
         above = ellis_rate(mid, eta0, tau_half, alpha) > rate
         hi = np.where(above, mid, hi)
         lo = np.where(above, lo, mid)
-    return 0.5 * (lo + hi)
+        if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1e-300)):
+            break
+    return np.where(rate == 0.0, 0.0, 0.5 * (lo + hi))

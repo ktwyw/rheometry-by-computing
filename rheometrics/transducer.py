@@ -41,8 +41,8 @@ def damping_ratio(C, K, I, xi=0.0):
 
 
 def critical_viscosity(R, beta, K, I, xi=0.0):
-    """Viscosity of the sample at which the transducer is critically damped."""
-    return (2.0 * math.sqrt(K * I) - xi) * 3.0 * beta / (2.0 * math.pi * R**3)
+    """Viscosity of the sample at which the transducer is critically damped (zero if already overdamped by ``xi``)."""
+    return max(2.0 * math.sqrt(K * I) - xi, 0.0) * 3.0 * beta / (2.0 * math.pi * R**3)
 
 
 def viscous_time(C, K):
@@ -64,7 +64,8 @@ def free_twist(t, theta0, rate0, c, K, I):
     if disc == 0.0:
         return np.exp(-a * t) * (theta0 + (rate0 + a * theta0) * t)
     s = math.sqrt(disc)
-    s1, s2 = -a + s, -a - s
+    s2 = -a - s
+    s1 = (K / I) / s2                                # rationalized to avoid cancellation when a^2 >> K/I
     b1 = (rate0 - s2 * theta0) / (s1 - s2)
     return b1 * np.exp(s1 * t) + (theta0 - b1) * np.exp(s2 * t)
 
@@ -116,28 +117,66 @@ def simulate(t, drive_rate, K, I, C, lam=0.0, C_solvent=0.0, xi=0.0, theta0=0.0,
     Fourth-order Runge-Kutta.
     """
     t = np.asarray(t, dtype=float)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite and strictly increasing with at least two points")
+    if not (math.isfinite(I) and I > 0.0 and math.isfinite(K) and K >= 0.0 and substeps >= 1):
+        raise ValueError("I must be positive, K non-negative and substeps >= 1")
+    if lam < 0.0:
+        raise ValueError("lam must be non-negative")
     newtonian = lam == 0.0
-    c_fast = C_solvent + (C if newtonian else 0.0)
+    c_fast = float(C_solvent + (C if newtonian else 0.0))
+    inv_I = 1.0 / I
+    inv_lam = 0.0 if newtonian else 1.0 / lam
+    max_rate = max(math.sqrt(K * inv_I), (c_fast + xi) * inv_I, inv_lam)
 
-    def rhs(time, y):
-        theta, omega, mp = y
-        rel = drive_rate(time) - omega
-        torque = mp + c_fast * rel
-        dmp = 0.0 if newtonian else (C * rel - mp) / lam
-        return np.array([omega, (torque - K * theta - xi * omega) / I, dmp])
+    theta = float(theta0)
+    omega = float(rate0)
+    mp = 0.0 if newtonian else float(torque0)
+    n = t.size
+    thetas = np.empty(n, dtype=float)
+    torques = np.empty(n, dtype=float)
+    thetas[0] = theta
+    torques[0] = mp + c_fast * (drive_rate(t[0]) - omega)
 
-    y = np.array([theta0, rate0, 0.0 if newtonian else torque0])
-    thetas, torques = [y[0]], [y[2] + c_fast * (drive_rate(t[0]) - y[1])]
-    for k in range(t.size - 1):
-        h = (t[k + 1] - t[k]) / substeps
-        time = t[k]
-        for _ in range(substeps):
-            k1 = rhs(time, y)
-            k2 = rhs(time + 0.5 * h, y + 0.5 * h * k1)
-            k3 = rhs(time + 0.5 * h, y + 0.5 * h * k2)
-            k4 = rhs(time + h, y + h * k3)
-            y = y + h * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
+    for k in range(n - 1):
+        dt = float(t[k + 1] - t[k])
+        n_sub = max(int(substeps), math.ceil(dt * max_rate))
+        h = dt / n_sub
+        h2 = 0.5 * h
+        h6 = h / 6.0
+        time = float(t[k])
+        for _ in range(n_sub):
+            d0 = drive_rate(time)
+            d_mid = drive_rate(time + h2)
+            d1 = drive_rate(time + h)
+
+            rel1 = d0 - omega
+            k1_0 = omega
+            k1_1 = (mp + c_fast * rel1 - K * theta - xi * omega) * inv_I
+            k1_2 = 0.0 if newtonian else (C * rel1 - mp) * inv_lam
+
+            th2, om2, mp2 = theta + h2 * k1_0, omega + h2 * k1_1, mp + h2 * k1_2
+            rel2 = d_mid - om2
+            k2_0 = om2
+            k2_1 = (mp2 + c_fast * rel2 - K * th2 - xi * om2) * inv_I
+            k2_2 = 0.0 if newtonian else (C * rel2 - mp2) * inv_lam
+
+            th3, om3, mp3 = theta + h2 * k2_0, omega + h2 * k2_1, mp + h2 * k2_2
+            rel3 = d_mid - om3
+            k3_0 = om3
+            k3_1 = (mp3 + c_fast * rel3 - K * th3 - xi * om3) * inv_I
+            k3_2 = 0.0 if newtonian else (C * rel3 - mp3) * inv_lam
+
+            th4, om4, mp4 = theta + h * k3_0, omega + h * k3_1, mp + h * k3_2
+            rel4 = d1 - om4
+            k4_0 = om4
+            k4_1 = (mp4 + c_fast * rel4 - K * th4 - xi * om4) * inv_I
+            k4_2 = 0.0 if newtonian else (C * rel4 - mp4) * inv_lam
+
+            theta += h6 * (k1_0 + 2.0 * k2_0 + 2.0 * k3_0 + k4_0)
+            omega += h6 * (k1_1 + 2.0 * k2_1 + 2.0 * k3_1 + k4_1)
+            mp += h6 * (k1_2 + 2.0 * k2_2 + 2.0 * k3_2 + k4_2)
             time += h
-        thetas.append(y[0])
-        torques.append(y[2] + c_fast * (drive_rate(t[k + 1]) - y[1]))
-    return np.array(thetas), np.array(torques)
+        thetas[k + 1] = theta
+        torques[k + 1] = mp + c_fast * (drive_rate(t[k + 1]) - omega)
+    return thetas, torques

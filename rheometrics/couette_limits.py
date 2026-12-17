@@ -21,7 +21,7 @@ TAYLOR_NARROW_GAP = 1695.0
 
 def _kappa(kappa):
     k = np.asarray(kappa, dtype=float)
-    if np.any(k <= 0.0) or np.any(k >= 1.0):
+    if np.any(~np.isfinite(k)) or np.any(k <= 0.0) or np.any(k >= 1.0):
         raise ValueError("kappa = R_i / R_o must lie in (0, 1)")
     return k
 
@@ -33,7 +33,14 @@ def centrifugal_pressure(kappa):
     ``kappa^2 [(1 - kappa^4) + 4 kappa^2 ln(kappa)] / (2 (1 - kappa^2)^2)``.
     """
     k = _kappa(kappa)
-    return k**2 * ((1.0 - k**4) + 4.0 * k**2 * np.log(k)) / (2.0 * (1.0 - k**2) ** 2)
+    near = k > 0.99
+    s = 1.0 - k * k
+    j = np.arange(1, 14, dtype=float)
+    series = k * k * np.sum((s[..., None] ** j) / ((j + 1.0) * (j + 2.0)), axis=-1)
+    safe_k = np.where(near, 0.5, k)
+    exact = safe_k**2 * ((1.0 - safe_k**4) + 4.0 * safe_k**2 * np.log(safe_k)) / (2.0 * (1.0 - safe_k**2) ** 2)
+    out = np.where(near, series, exact)
+    return float(out) if k.ndim == 0 else out
 
 
 def centrifugal_pressure_narrow(kappa):
@@ -62,7 +69,7 @@ def eccentric_torque_lubrication(eps, on="rotor"):
     force about the other axis.
     """
     e = np.asarray(eps, dtype=float)
-    if np.any(e < 0.0) or np.any(e >= 1.0):
+    if np.any(~np.isfinite(e)) or np.any(e < 0.0) or np.any(e >= 1.0):
         raise ValueError("eps must lie in [0, 1)")
     if on == "rotor":
         return 2.0 * (1.0 + 2.0 * e * e) / ((2.0 + e * e) * np.sqrt(1.0 - e * e))
@@ -85,21 +92,49 @@ def nahme_number(V, eta0, beta, k_thermal, h=None, n=1.0, m0=None):
     return beta * m0 * V ** (n + 1.0) / (k_thermal * h ** (n - 1.0))
 
 
-def _heating_parameter(Na, n, factor):
-    """Solve ``factor * Na = 4 n c tanh(c/2) (sinh c / c)^n`` for ``c`` by bisection."""
+def _log_sinh_over_c(c: float) -> float:
+    if c < 1e-4:
+        c2 = c * c
+        return c2 * (1.0 / 6.0 - c2 / 180.0)
+    if c < 20.0:
+        return math.log(math.sinh(c) / c)
+    return c - math.log(2.0 * c) + math.log1p(-math.exp(-2.0 * c))
+
+
+def _log_cosh(x: float) -> float:
+    if x < 1.0:
+        sx = math.sinh(x)
+        return 0.5 * math.log1p(sx * sx)
+    return x + math.log1p(math.exp(-2.0 * x)) - math.log(2.0)
+
+
+def _heating_parameter(Na: float, n: float, factor: float) -> float:
+    """Solve ``factor * Na = 4 n c tanh(c/2) (sinh c / c)^n`` for ``c`` in log space."""
+    if not math.isfinite(n) or n <= 0.0:
+        raise ValueError("power-law index n must be positive and finite")
     target = factor * Na
-    f = lambda c: 4.0 * n * c * math.tanh(0.5 * c) * (math.sinh(c) / c) ** n - target
+    if target < 1e-12 * n:
+        return math.sqrt(target / (2.0 * n))
+    log_target = math.log(target)
+
+    def _log_rhs(c: float) -> float:
+        return math.log(4.0 * n * c * math.tanh(0.5 * c)) + n * _log_sinh_over_c(c)
+
     lo, hi = 1e-12, 1.0
-    while f(hi) < 0.0:
+    while _log_rhs(hi) < log_target:
         hi *= 2.0
-        if hi > 600.0:
+        if hi > 1e6:
             raise ValueError("Na is too large")
+    while _log_rhs(lo) > log_target:
+        lo *= 0.5
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        if f(mid) < 0.0:
+        if _log_rhs(mid) < log_target:
             lo = mid
         else:
             hi = mid
+        if hi - lo <= 1e-15 * hi:
+            break
     return 0.5 * (lo + hi)
 
 
@@ -116,15 +151,19 @@ def heating_stress_ratio(Na, n=1.0, walls="isothermal"):
     factor = {"isothermal": 1.0, "one_adiabatic": 4.0}.get(walls)
     if factor is None:
         raise ValueError("walls must be 'isothermal' or 'one_adiabatic'")
-    Na_arr = np.atleast_1d(np.asarray(Na, dtype=float))
-    if np.any(Na_arr < 0):
-        raise ValueError("Na must not be negative")
-    out = np.ones_like(Na_arr)
-    for i, value in enumerate(Na_arr):
-        if value > 0:
-            c = _heating_parameter(value, n, factor)
-            out[i] = (c / math.sinh(c)) ** n
-    return out if np.ndim(Na) else float(out[0])
+    n_val = float(n)
+    if not math.isfinite(n_val) or n_val <= 0.0:
+        raise ValueError("power-law index n must be positive and finite")
+    Na_arr = np.asarray(Na, dtype=float)
+    if np.any(~np.isfinite(Na_arr)) or np.any(Na_arr < 0.0):
+        raise ValueError("Na must be non-negative and finite")
+    flat = Na_arr.ravel()
+    out = np.ones_like(flat)
+    for i, value in enumerate(flat):
+        if value > 0.0:
+            c = _heating_parameter(float(value), n_val, factor)
+            out[i] = math.exp(-n_val * _log_sinh_over_c(c))
+    return out.reshape(Na_arr.shape) if Na_arr.ndim else float(out[0])
 
 
 def heating_temperature_rise(Na, n=1.0, walls="isothermal"):
@@ -134,12 +173,19 @@ def heating_temperature_rise(Na, n=1.0, walls="isothermal"):
     factor = {"isothermal": 1.0, "one_adiabatic": 4.0}.get(walls)
     if factor is None:
         raise ValueError("walls must be 'isothermal' or 'one_adiabatic'")
-    Na_arr = np.atleast_1d(np.asarray(Na, dtype=float))
-    out = np.zeros_like(Na_arr)
-    for i, value in enumerate(Na_arr):
-        if value > 0:
-            out[i] = 2.0 * n * math.log(math.cosh(0.5 * _heating_parameter(value, n, factor)))
-    return out if np.ndim(Na) else float(out[0])
+    n_val = float(n)
+    if not math.isfinite(n_val) or n_val <= 0.0:
+        raise ValueError("power-law index n must be positive and finite")
+    Na_arr = np.asarray(Na, dtype=float)
+    if np.any(~np.isfinite(Na_arr)) or np.any(Na_arr < 0.0):
+        raise ValueError("Na must be non-negative and finite")
+    flat = Na_arr.ravel()
+    out = np.zeros_like(flat)
+    for i, value in enumerate(flat):
+        if value > 0.0:
+            c = _heating_parameter(float(value), n_val, factor)
+            out[i] = 2.0 * n_val * _log_cosh(0.5 * c)
+    return out.reshape(Na_arr.shape) if Na_arr.ndim else float(out[0])
 
 
 def heating_torque_ratio(Na_rim, geometry="cone", n=1.0, walls="isothermal", n_quad=48):

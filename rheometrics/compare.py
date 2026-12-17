@@ -37,14 +37,18 @@ def apparent_ratio(geometry, n, kappa=0.8):
     Power-law liquid of index ``n``; ``kappa`` is the radius ratio of the concentric cylinders.
     """
     n = np.asarray(n, dtype=float)
-    if np.any(n <= 0):
-        raise ValueError("n must be positive")
+    if np.any(~np.isfinite(n)) or np.any(n <= 0):
+        raise ValueError("n must be positive and finite")
+    if isinstance(kappa, bool):
+        raise ValueError("kappa must lie between 0 and 1")
+    kap = np.asarray(kappa, dtype=float)
+    if np.any(~np.isfinite(kap)) or np.any(kap <= 0.0) or np.any(kap >= 1.0):
+        raise ValueError("kappa must lie between 0 and 1")
     if geometry == "cone_plate":
         return np.ones_like(n)
     if geometry == "couette":
-        with np.errstate(divide="ignore", invalid="ignore"):
-            out = ((1.0 - kappa**2) / (n * (1.0 - kappa ** (2.0 / n)))) ** n
-        return out
+        denom = -np.expm1(2.0 * np.log(kap) / n)
+        return ((1.0 - kap**2) / (n * denom)) ** n
     if geometry == "parallel_disks":
         return 4.0 / (3.0 + n)
     if geometry == "capillary":
@@ -66,7 +70,17 @@ def limits(geometry, rate, viscosity, rho, beta, k_thermal, edge_stress=None, se
     """
     s = dict(DEFAULT_SETUP)
     if setup:
+        unknown = set(setup) - set(DEFAULT_SETUP)
+        if unknown:
+            raise ValueError(f"unknown setup keys: {sorted(unknown)}")
         s.update(setup)
+        if "kappa" in setup and "taylor_reynolds" not in setup:
+            kap = s["kappa"]
+            if not (math.isfinite(kap) and 0.0 < kap < 1.0):
+                raise ValueError("kappa must lie between 0 and 1")
+            s["taylor_reynolds"] = math.sqrt(1695.0 * kap / (1.0 - kap))
+    if not (math.isfinite(s["kappa"]) and 0.0 < s["kappa"] < 1.0):
+        raise ValueError("kappa must lie between 0 and 1")
     rate = np.asarray(rate, dtype=float)
     eta = np.asarray(viscosity, dtype=float)
     tau = eta * rate
@@ -118,6 +132,8 @@ def limits(geometry, rate, viscosity, rho, beta, k_thermal, edge_stress=None, se
 def window(rate, ok):
     """Lowest and highest rate of the longest run of ``True`` in ``ok``; ``(nan, nan)`` if there is none."""
     rate, ok = np.asarray(rate, dtype=float), np.asarray(ok, dtype=bool)
+    if rate.ndim != 1 or ok.ndim != 1 or rate.size != ok.size:
+        raise ValueError("rate and ok must be 1D arrays of the same length")
     best, start = (0, 0, 0), None
     for i, flag in enumerate(np.append(ok, False)):
         if flag and start is None:

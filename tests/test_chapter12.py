@@ -22,7 +22,7 @@ def test_maxwell():
     G, lam, rate = 2.0, 3.0, 0.1
     assert float(ex.maxwell_viscosity_growth(1e4, rate, G, lam)) == pytest.approx(float(ex.maxwell_viscosity_steady(rate, G, lam)))
     assert float(ex.maxwell_viscosity_steady(1e-9, G, lam)) == pytest.approx(3 * G * lam, rel=1e-6)
-    zz, rr = ex.maxwell_stress_growth(np.array([0.5]), 1.0, 1.0, 0.5)     # 2 lam rate = 1
+    zz, _rr = ex.maxwell_stress_growth(np.array([0.5]), 1.0, 1.0, 0.5)     # 2 lam rate = 1
     assert zz[0] == pytest.approx(1.0)
     with pytest.raises(ValueError):
         ex.maxwell_viscosity_steady(1.0, G, lam)
@@ -35,7 +35,7 @@ def test_newtonian_slices():
     a0, l0 = np.ones(n), np.full(n, 1.0 / n)
     a0[50] = 0.98
     for strain in (1.0, 3.0):
-        areas, Q = ex.newtonian_slices(math.exp(strain), a0, l0)
+        areas, _Q = ex.newtonian_slices(math.exp(strain), a0, l0)
         assert np.sum(a0 * l0 / areas) == pytest.approx(math.exp(strain))
         assert areas[0] - areas[50] == pytest.approx(0.02)
     run = ex.simulate_slices(np.array([0.0, 1.0, 2.0, 3.0]), 1.0, a0, l0, substeps=30)

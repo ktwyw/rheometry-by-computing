@@ -59,5 +59,5 @@ def test_melt_index():
     Q, tau = fs.melt_index_flow_rate(2.16, rate)
     assert tau == pytest.approx(fs.melt_index_pressure(2.16) * fs.MI_DIE_RADIUS / (2 * fs.MI_DIE_LENGTH))
     assert float(fs.melt_index(Q, 760.0)) == pytest.approx(10.18, abs=0.01)
-    Q2, tau2 = fs.melt_index_flow_rate(2.16, rate, lambda t: 2.0 + 6.0 * t / 1e5)
+    _Q2, tau2 = fs.melt_index_flow_rate(2.16, rate, lambda t: 2.0 + 6.0 * t / 1e5)
     assert tau2 < tau and 2 * tau2 * (fs.MI_DIE_LENGTH / fs.MI_DIE_RADIUS + 2 + 6 * tau2 / 1e5) == pytest.approx(fs.melt_index_pressure(2.16))

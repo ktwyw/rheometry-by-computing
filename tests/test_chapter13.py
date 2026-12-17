@@ -3,7 +3,9 @@ import math
 import numpy as np
 import pytest
 
-from rheometrics import biaxial as bx, extension as ex, squeeze as sq
+from rheometrics import biaxial as bx
+from rheometrics import extension as ex
+from rheometrics import squeeze as sq
 
 ETA, ETA_L, R, L0, D0 = 1.0e5, 1.0, 25e-3, 10e-3, 0.1e-3
 

@@ -55,7 +55,7 @@ def test_squeeze_simulation_and_inversion():
     ellis = (1000.0, 3.0e4, 3.0)
     stress = lambda g: slit.ellis_wall_stress(np.ravel(g), *ellis).reshape(np.shape(g))
     H, rate = sq.simulate_constant_force(500.0, R, H0, t, stress)
-    true_rate, visc, g, tau = sq.flow_curve_from_squeeze(500.0, R, H[1:], rate[1:])
+    true_rate, visc, _g, _tau = sq.flow_curve_from_squeeze(500.0, R, H[1:], rate[1:])
     tau_true = np.geomspace(1.0, 1e7, 6000)
     eta = np.interp(true_rate, tau_true / ellis[0] * (1 + (tau_true / ellis[1]) ** 2), tau_true) / true_rate
     assert np.max(np.abs(visc / eta - 1)[2:-2]) < 1e-3

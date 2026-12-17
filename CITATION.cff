@@ -2,13 +2,15 @@ cff-version: 1.2.0
 message: "If you use this material, please cite it as below."
 type: software
 title: "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
-version: 1.0.0
-date-released: 2026-12-17
+version: "1.1.0"
+date-released: "2026-12-17"
 authors:
   - family-names: Wang
     given-names: Yanwei
-    orcid: "https://orcid.org/0000-0002-8488-9833"
+    affiliation: "Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University"
     email: yanwei.wang@nu.edu.kz
+    orcid: "https://orcid.org/0000-0002-8488-9833"
+    website: "https://research.nu.edu.kz/en/persons/yanwei-wang/"
 repository-code: "https://github.com/ktwyw/rheometry-by-computing"
 url: "https://ktwyw.github.io/rheometry-by-computing/"
 license:
@@ -23,15 +25,16 @@ keywords:
   - learning by computing
   - education
 abstract: >-
-  An open book of executed Jupyter notebooks, with a small Python package, on
-  the measurement of rheological properties: drag flows (falling ball, sliding
-  plate, concentric cylinders, cone and plate, parallel disks), pressure-driven
-  and free-surface flows (capillary, slit, annulus, squeezing flow, tilted
-  channel, extrudate swell), extensional methods (filament stretching,
-  lubricated squeezing, fibre spinning, contraction flows, opposed nozzles) and
-  the instrument itself (torque transducer, normal force and gap, rotor
-  inertia, signal analysis of oscillatory tests). Every working equation and
-  correction is derived, computed and checked against an independent solution.
+  An open book of 36 executed Jupyter notebooks (18 chapters and 18 worked-solution
+  notebooks), paired with the pure-NumPy core package rheometrics, on the measurement
+  and correction of rheological data: drag flows (falling ball, sliding plate,
+  concentric cylinders, cone and plate, parallel disks), pressure-driven and
+  free-surface flows (capillary, slit, annulus, squeezing flow, tilted channel,
+  extrudate swell), extensional methods (filament stretching, lubricated squeezing,
+  fibre spinning, contraction flows, opposed nozzles), and the instrument itself
+  (torque transducer, normal force and gap, rotor inertia, oscillatory signal
+  analysis). Every working equation and correction is derived, computed, and checked
+  against an independent solution.
 references:
   - type: book
     title: "Rheology: Principles, Measurements, and Applications"

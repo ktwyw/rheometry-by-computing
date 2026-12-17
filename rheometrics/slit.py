@@ -59,9 +59,14 @@ def power_law_factor(n):
 def crossover_fraction(n):
     """Fraction of the apparent rate at which the apparent viscosity of a power-law liquid is its true one."""
     n = np.asarray(n, dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        x = (3.0 * n / (2.0 * n + 1.0)) ** (n / (1.0 - n))
-    return np.where(np.isclose(n, 1.0), math.exp(-1.0 / 3.0), x)
+    if np.any(~np.isfinite(n)) or np.any(n <= 0.0):
+        raise ValueError("n must be positive and finite")
+    d = n - 1.0
+    near = np.abs(d) < 1e-6
+    safe_n = np.where(near, 0.5, n)
+    x = (3.0 * safe_n / (2.0 * safe_n + 1.0)) ** (safe_n / (1.0 - safe_n))
+    taylor = np.exp(-1.0 / 3.0 - d / 18.0 + 7.0 * d**2 / 162.0)
+    return np.where(near, taylor, x)
 
 
 def single_point_error(n, fraction=SINGLE_POINT_FRACTION):
@@ -73,8 +78,18 @@ def single_point_error(n, fraction=SINGLE_POINT_FRACTION):
 def log_slope(tau_w, rate_a):
     """``d ln rate_a / d ln tau_w`` by second-order differences."""
     tau_w, rate_a = np.asarray(tau_w, dtype=float), np.asarray(rate_a, dtype=float)
-    if tau_w.size < 3 or np.any(np.diff(tau_w) <= 0) or np.any(rate_a <= 0):
-        raise ValueError("at least three points with increasing stress and positive rate are needed")
+    if (
+        tau_w.ndim != 1
+        or rate_a.ndim != 1
+        or tau_w.size != rate_a.size
+        or tau_w.size < 3
+        or np.any(~np.isfinite(tau_w))
+        or np.any(~np.isfinite(rate_a))
+        or np.any(tau_w <= 0)
+        or np.any(np.diff(tau_w) <= 0)
+        or np.any(rate_a <= 0)
+    ):
+        raise ValueError("at least three finite points with positive increasing stress and positive rate are needed")
     return np.gradient(np.log(rate_a), np.log(tau_w), edge_order=2)
 
 
@@ -110,13 +125,19 @@ def ellis_apparent_rate(tau_w, eta0, tau_half, alpha):
 
 def ellis_wall_stress(rate_a, eta0, tau_half, alpha):
     """Wall stress of an Ellis liquid in a slit at the apparent rate ``rate_a``, by bisection."""
+    if not (math.isfinite(eta0) and eta0 > 0 and math.isfinite(tau_half) and tau_half > 0 and math.isfinite(alpha) and alpha > 0):
+        raise ValueError("eta0, tau_half and alpha must be positive and finite")
     rate_a = np.atleast_1d(np.asarray(rate_a, dtype=float))
+    if np.any(~np.isfinite(rate_a)) or np.any(rate_a < 0.0):
+        raise ValueError("rate_a must be finite and non-negative")
     lo = np.zeros_like(rate_a)
     hi = eta0 * rate_a
     for _ in range(200):
         mid = 0.5 * (lo + hi)
         low = ellis_apparent_rate(mid, eta0, tau_half, alpha) < rate_a
         lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
+        if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1.0)):
+            break
     return 0.5 * (lo + hi)
 
 
@@ -127,13 +148,17 @@ def newtonian_flow_factor(aspect, terms=200):
     """Flow rate of a Newtonian liquid in a rectangular duct over that of a slit of the same width.
 
     ``1 - (192 / (pi^5 a)) sum_{k odd} tanh(k pi a / 2) / k^5`` with ``a = W/H``.
+    For ``a < 1`` the exact duct symmetry ``f(a) = a^2 f(1/a)`` avoids cancellation.
     """
     a = np.atleast_1d(np.asarray(aspect, dtype=float))
-    if np.any(a <= 0):
-        raise ValueError("aspect must be positive")
+    if np.any(~np.isfinite(a)) or np.any(a <= 0):
+        raise ValueError("aspect must be positive and finite")
+    narrow = a < 1.0
+    a_eff = np.where(narrow, 1.0 / a, a)
     k = np.arange(1, 2 * terms, 2, dtype=float)
-    series = (np.tanh(k[None, :] * math.pi * a[:, None] / 2.0) / k[None, :] ** 5).sum(axis=1)
-    out = 1.0 - 192.0 / (math.pi**5 * a) * series
+    series = (np.tanh(k[None, :] * math.pi * a_eff[:, None] / 2.0) / k[None, :] ** 5).sum(axis=1)
+    f_eff = 1.0 - 192.0 / (math.pi**5 * a_eff) * series
+    out = np.where(narrow, a**2 * f_eff, f_eff)
     return out if np.ndim(aspect) else float(out[0])
 
 
@@ -142,11 +167,16 @@ def newtonian_wall_stress_profile(z_over_H, aspect, terms=200):
 
     ``z`` is measured from the centre of the width; the side walls are at ``z = +- W/2``.
     """
+    if not (math.isfinite(aspect) and aspect > 0.0):
+        raise ValueError("aspect must be positive and finite")
     z = np.atleast_1d(np.asarray(z_over_H, dtype=float))
+    if np.any(~np.isfinite(z)) or np.any(np.abs(z) > 0.5 * aspect + 1e-12):
+        raise ValueError("z_over_H must lie within [-aspect / 2, aspect / 2]")
+    az = np.minimum(np.abs(z), 0.5 * aspect)
     k = np.arange(1, 2 * terms, 2, dtype=float)
     arg = k[None, :] * math.pi
     # cosh(k pi z) / cosh(k pi a / 2), written with exponentials to avoid overflow
-    ratio = (np.exp(arg * (np.abs(z[:, None]) - aspect / 2.0)) + np.exp(-arg * (np.abs(z[:, None]) + aspect / 2.0))) \
+    ratio = (np.exp(arg * (az[:, None] - aspect / 2.0)) + np.exp(-arg * (az[:, None] + aspect / 2.0))) \
         / (1.0 + np.exp(-arg * aspect))
     return 1.0 - 8.0 / math.pi**2 * (ratio / k[None, :] ** 2).sum(axis=1)
 
@@ -174,15 +204,15 @@ def pressure_profile(distance, gradient0, b=0.0, p_exit=0.0):
     """Pressure at the ``distance`` upstream of the exit when the viscosity grows as ``exp(b p)``.
 
     ``gradient0`` is the pressure gradient at zero pressure and ``p_exit`` the pressure at
-    the exit plane: ``p = -ln(exp(-b p_exit) - b gradient0 distance) / b``.
+    the exit plane: ``p = p_exit - ln(1 - b gradient0 exp(b p_exit) distance) / b``.
     """
     distance = np.asarray(distance, dtype=float)
     if b == 0:
         return p_exit + gradient0 * distance
-    arg = math.exp(-b * p_exit) - b * gradient0 * distance
-    if np.any(arg <= 0):
+    u = b * gradient0 * math.exp(b * p_exit) * distance
+    if np.any(u >= 1.0):
         raise ValueError("the flow rate cannot be reached over this distance")
-    return -np.log(arg) / b
+    return p_exit - np.log1p(-u) / b
 
 
 def profile_fit(distance, p, order=2):
@@ -191,10 +221,14 @@ def profile_fit(distance, p, order=2):
     Returns ``(p_exit, gradient_at_exit, b_estimate)``; the estimate of the pressure
     coefficient, ``2 c2 / c1^2``, needs ``order >= 2`` and is ``nan`` otherwise.
     """
+    if isinstance(order, bool) or not isinstance(order, int) or order < 1:
+        raise ValueError("order must be an integer >= 1")
     distance, p = np.asarray(distance, dtype=float), np.asarray(p, dtype=float)
-    if distance.size < order + 1:
+    if distance.ndim != 1 or p.ndim != 1 or distance.size != p.size or distance.size < order + 1:
         raise ValueError("more transducers are needed for this order")
-    scale = distance.max()
+    scale = float(np.max(np.abs(distance)))
+    if not (math.isfinite(scale) and scale > 0.0):
+        raise ValueError("transducer distances must be finite and not all zero")
     c = np.polyfit(distance / scale, p, order)
     c0, c1 = c[-1], c[-2] / scale
     b_est = 2.0 * (c[-3] / scale**2) / c1**2 if order >= 2 else float("nan")
@@ -212,6 +246,18 @@ def exit_pressure_from_n1(tau_w, n1_of_stress, n_quad=64):
 def n1_from_exit_pressure(tau_w, p_exit):
     """First normal stress difference ``p_ex (1 + d ln p_ex / d ln tau_w)`` from exit pressures."""
     tau_w, p_exit = np.asarray(tau_w, dtype=float), np.asarray(p_exit, dtype=float)
+    if (
+        tau_w.ndim != 1
+        or p_exit.ndim != 1
+        or tau_w.size != p_exit.size
+        or tau_w.size < 3
+        or np.any(~np.isfinite(tau_w))
+        or np.any(~np.isfinite(p_exit))
+        or np.any(tau_w <= 0)
+        or np.any(np.diff(tau_w) <= 0)
+        or np.any(p_exit <= 0)
+    ):
+        raise ValueError("at least three finite points with positive increasing stress and positive exit pressure are needed")
     return p_exit * (1.0 + np.gradient(np.log(p_exit), np.log(tau_w), edge_order=2))
 
 
@@ -234,13 +280,25 @@ def hole_pressure_from_n1(tau_w, n_of_stress, slot="transverse", n_quad=64):
 
 def normal_stress_from_hole_pressure(tau_w, p_hole, slot="transverse"):
     """``N1 = 2 p_h d ln p_h / d ln tau_w`` (transverse slot) or ``N2 = -p_h d ln p_h / d ln tau_w`` (parallel)."""
+    if slot not in ("transverse", "parallel"):
+        raise ValueError("slot must be 'transverse' or 'parallel'")
     tau_w, p_hole = np.asarray(tau_w, dtype=float), np.asarray(p_hole, dtype=float)
+    if (
+        tau_w.ndim != 1
+        or p_hole.ndim != 1
+        or tau_w.size != p_hole.size
+        or tau_w.size < 3
+        or np.any(~np.isfinite(tau_w))
+        or np.any(~np.isfinite(p_hole))
+        or np.any(tau_w <= 0)
+        or np.any(np.diff(tau_w) <= 0)
+        or np.any(p_hole == 0)
+    ):
+        raise ValueError("at least three finite points with positive increasing stress and non-zero hole pressure are needed")
     slope = np.gradient(np.log(np.abs(p_hole)), np.log(tau_w), edge_order=2)
     if slot == "transverse":
         return 2.0 * slope * p_hole
-    if slot == "parallel":
-        return -slope * p_hole
-    raise ValueError("slot must be 'transverse' or 'parallel'")
+    return -slope * p_hole
 
 
 # ---------------------------------------------------------------------------------------

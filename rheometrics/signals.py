@@ -62,8 +62,12 @@ def noise_std(sigma, samples):
 # ---------------------------------------------------------------------------------------
 def moduli(stress_amplitude, strain_amplitude, delta):
     """``(G', G'')`` from the amplitudes and the phase lead ``delta`` of the stress."""
-    g = stress_amplitude / strain_amplitude
-    return g * math.cos(delta), g * math.sin(delta)
+    g = np.asarray(stress_amplitude, dtype=float) / np.asarray(strain_amplitude, dtype=float)
+    d = np.asarray(delta, dtype=float)
+    g1, g2 = g * np.cos(d), g * np.sin(d)
+    if np.ndim(stress_amplitude) == 0 and np.ndim(strain_amplitude) == 0 and np.ndim(delta) == 0:
+        return float(g1), float(g2)
+    return g1, g2
 
 
 def modulus_errors(delta, amplitude_error, phase_error):
@@ -133,27 +137,49 @@ def relaxation_from_growth(t, eta_plus):
     return np.gradient(np.asarray(eta_plus, dtype=float), np.asarray(t, dtype=float))
 
 
+def _quad_moments(z):
+    """Evaluate ``M0(z) = int_0^1 e^{-z u} du`` and ``M1(z) = int_0^1 u e^{-z u} du`` stably."""
+    z = np.asarray(z, dtype=complex)
+    small = np.abs(z) < 1e-3
+    safe = np.where(small, 1.0 + 0.0j, z)
+    ez = np.exp(-safe)
+    m0_exact = (1.0 - ez) / safe
+    m1_exact = (1.0 - (1.0 + safe) * ez) / (safe * safe)
+    m0_taylor = 1.0 - z * (0.5 - z * (1.0 / 6.0 - z * (1.0 / 24.0 - z / 120.0)))
+    m1_taylor = 0.5 - z * (1.0 / 3.0 - z * (1.0 / 8.0 - z * (1.0 / 30.0 - z / 144.0)))
+    return np.where(small, m0_taylor, m0_exact), np.where(small, m1_taylor, m1_exact)
+
+
 def moduli_from_relaxation(t, G, omega):
     """``G*(omega) = i omega int_0^inf G(t) exp(-i omega t) dt`` from sampled ``G(t)``.
 
     ``G`` is taken as constant from zero to the first time, as linear between the samples
     (integrated exactly against the exponential, so that the phase need not be resolved),
-    and as a single exponential beyond the last time, with the decay rate of the last two
-    samples.
+    and beyond the last time as a single exponential with the decay rate of the last two
+    samples (or a constant equilibrium plateau ``G[-1]`` when ``G[-2] == G[-1] > 0``).
     """
     t = np.asarray(t, dtype=float)
     G = np.asarray(G, dtype=float)
+    if t.ndim != 1 or G.ndim != 1 or t.size != G.size or t.size < 2 or t[0] < 0.0 or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t and G must be 1D arrays of equal length >= 2 with non-negative increasing t")
+    dt = np.diff(t)
+    dG = np.diff(G)
     out = []
     for w in np.atleast_1d(np.asarray(omega, dtype=float)):
+        if w == 0.0:
+            g_eq = G[-1] if (G[-1] > 0.0 and G[-2] <= G[-1]) else 0.0
+            out.append(complex(g_eq, 0.0))
+            continue
         e = np.exp(-1j * w * t)
-        dt = np.diff(t)
-        slope = np.diff(G) / dt
-        # int (G_k + s (t - t_k)) e^{-i w t} dt over each interval, by parts
-        seg = (G[1:] * e[1:] - G[:-1] * e[:-1]) / (-1j * w) - slope * (e[1:] - e[:-1]) / (-1j * w) ** 2
-        total = np.sum(seg) + G[0] * (e[0] - 1.0) / (-1j * w)
+        m0, m1 = _quad_moments(1j * w * dt)
+        seg = e[:-1] * dt * (G[:-1] * m0 + dG * m1)
+        m0_init, _ = _quad_moments(1j * w * t[0])
+        total = np.sum(seg) + G[0] * t[0] * m0_init
         if G[-1] > 0.0 and G[-2] > G[-1]:
             rate = math.log(G[-2] / G[-1]) / dt[-1]
             total += G[-1] * e[-1] / (rate + 1j * w)
+        elif G[-1] > 0.0 and G[-2] == G[-1]:
+            total += G[-1] * e[-1] / (1j * w)
         out.append(1j * w * total)
     return np.array(out)
 
@@ -179,14 +205,27 @@ def ramp_relaxation(t, growth_function, rise):
 
 def low_pass(t, signal, tau, start=None):
     """A first-order analogue filter of time constant ``tau`` applied to a sampled signal (exact for a signal linear between samples)."""
+    if not (math.isfinite(float(tau)) and tau >= 0.0):
+        raise ValueError("tau must be finite and non-negative")
     t = np.asarray(t, dtype=float)
     y = np.asarray(signal, dtype=float)
+    if t.ndim != 1 or y.ndim != 1 or t.size != y.size or t.size < 2 or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t and signal must be 1D arrays of equal length >= 2 with strictly increasing t")
     out = np.empty_like(y)
     out[0] = y[0] if start is None else start
+    if tau == 0.0:
+        out[1:] = y[1:]
+        return out
     for k in range(t.size - 1):
-        dt = t[k + 1] - t[k]
-        slope = (y[k + 1] - y[k]) / dt
-        out[k + 1] = y[k + 1] - tau * slope + (out[k] - y[k] + tau * slope) * math.exp(-dt / tau)
+        dt = float(t[k + 1] - t[k])
+        x = dt / tau
+        decay = math.exp(-x)
+        one_minus_decay = -math.expm1(-x)
+        if x < 1e-4:
+            c_slope = x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
+        else:
+            c_slope = 1.0 - one_minus_decay / x
+        out[k + 1] = out[k] * decay + y[k] * one_minus_decay + (y[k + 1] - y[k]) * c_slope
     return out
 
 
@@ -196,8 +235,13 @@ def low_pass(t, signal, tau, start=None):
 def multiwave(t, omega, harmonics, amplitudes, phases=None):
     """``sum_k A_k sin(m_k omega t + p_k)`` for integer harmonics ``m_k`` of the fundamental."""
     t = np.asarray(t, dtype=float)
-    phases = np.zeros(len(harmonics)) if phases is None else phases
-    return sum(a * np.sin(m * omega * t + p) for m, a, p in zip(harmonics, amplitudes, phases))
+    harmonics = tuple(harmonics)
+    amplitudes = tuple(amplitudes)
+    phases = tuple(np.zeros(len(harmonics))) if phases is None else tuple(phases)
+    out = np.zeros_like(t)
+    for m, a, p in zip(harmonics, amplitudes, phases, strict=True):
+        out = out + a * np.sin(m * omega * t + p)
+    return out
 
 
 def mutation_number(omega, G, dG_dt):

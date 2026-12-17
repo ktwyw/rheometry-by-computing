@@ -3,7 +3,8 @@ import math
 import numpy as np
 import pytest
 
-from rheometrics import extension as ex, indexers as ix
+from rheometrics import extension as ex
+from rheometrics import indexers as ix
 
 
 def test_fibre_working_equations():
@@ -27,7 +28,7 @@ def test_newtonian_fibre():
     assert np.allclose(v, ix.newtonian_fibre_velocity(x, v0, D, L), rtol=1e-10)
     assert np.allclose(F, f)
     assert float(ix.fibre_apparent_viscosity(f, L, Q)) == pytest.approx(3 * eta * math.log(D))
-    kw = dict(rho=1200.0, g=9.81, gamma=0.06)
+    kw = {"rho": 1200.0, "g": 9.81, "gamma": 0.06}
     f2 = ix.newtonian_draw_force(D, x, eta, Q, v0, **kw)
     v2, F2 = ix.spin_newtonian(x, f2, eta, Q, v0, **kw)
     assert v2[-1] / v0 == pytest.approx(D, rel=1e-8)
@@ -81,7 +82,7 @@ def test_funnel_and_cogswell():
     eta_E = 5e4
     dp = ix.funnel_pressure_drop(Q, R0, K, n, eta_E, 1.0, profile=False)
     assert dp == pytest.approx(4 / (3 * (n + 1)) * math.sqrt(2 * tau_w * eta_E * ga))
-    stress, rate, visc = ix.cogswell(dp, tau_w, ga, n)
+    stress, _rate, visc = ix.cogswell(dp, tau_w, ga, n)
     assert float(visc) == pytest.approx(eta_E) and float(stress) == pytest.approx(0.375 * (n + 1) * dp)
     # planar form: dp = 2 sqrt(tau_w eta_p gamma_a / 3) / (n + 1)
     eta_p = 7e4

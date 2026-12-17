@@ -18,13 +18,15 @@ import math
 
 import numpy as np
 
+from .extension import _phi1
+
 
 # ---------------------------------------------------------------------------------------
 # Working equations
 # ---------------------------------------------------------------------------------------
 def biaxial_strain(L, L0):
     """Biaxial Hencky strain ``-(1/2) ln(L / L0)``."""
-    return -0.5 * np.log(np.asarray(L, dtype=float) / L0)
+    return -0.5 * np.log(np.asarray(L, dtype=float) / L0) + 0.0
 
 
 def biaxial_rate(L, dLdt):
@@ -62,28 +64,38 @@ def thickness_constant_force(t, L0, f, eta, radius=None, volume=None):
 # ---------------------------------------------------------------------------------------
 def maxwell_stress_growth(t, rate, G, lam):
     """Polymer stresses ``(tau_rr, tau_zz)`` after the start of biaxial extension at a constant rate."""
-    t = np.asarray(t, dtype=float)
-    a, b = 1.0 - 2.0 * lam * rate, 1.0 + 4.0 * lam * rate
-    if abs(a) < 1e-12:
-        rr = 2.0 * G * rate * t
-    else:
-        rr = 2.0 * G * lam * rate / a * (1.0 - np.exp(-a * t / lam))
-    zz = -4.0 * G * lam * rate / b * (1.0 - np.exp(-b * t / lam))
+    if not (math.isfinite(float(lam)) and lam > 0.0):
+        raise ValueError("lam must be positive and finite")
+    t_arr = np.asarray(t, dtype=float)
+    rate_arr = np.asarray(rate, dtype=float)
+    xa = (1.0 - 2.0 * lam * rate_arr) * t_arr / lam
+    xb = (1.0 + 4.0 * lam * rate_arr) * t_arr / lam
+    rr = 2.0 * G * rate_arr * t_arr * _phi1(xa)
+    zz = -4.0 * G * rate_arr * t_arr * _phi1(xb)
     return rr, zz
 
 
 def maxwell_viscosity_growth(t, rate, G, lam):
     """Transient biaxial viscosity ``(tau_rr - tau_zz) / rate``."""
-    rr, zz = maxwell_stress_growth(t, rate, G, lam)
-    return (rr - zz) / rate
+    if not (math.isfinite(float(lam)) and lam > 0.0):
+        raise ValueError("lam must be positive and finite")
+    t_arr = np.asarray(t, dtype=float)
+    rate_arr = np.asarray(rate, dtype=float)
+    xa = (1.0 - 2.0 * lam * rate_arr) * t_arr / lam
+    xb = (1.0 + 4.0 * lam * rate_arr) * t_arr / lam
+    out = G * t_arr * (2.0 * _phi1(xa) + 4.0 * _phi1(xb))
+    return out if (np.ndim(t) or np.ndim(rate)) else float(out)
 
 
 def maxwell_viscosity_steady(rate, G, lam):
-    """Steady biaxial viscosity ``6 G lam / ((1 - 2 lam rate)(1 + 4 lam rate))`` for ``lam rate < 1/2``."""
+    """Steady biaxial viscosity ``6 G lam / ((1 - 2 lam rate)(1 + 4 lam rate))`` for ``-1/4 < lam rate < 1/2``."""
+    if not (math.isfinite(float(lam)) and lam > 0.0):
+        raise ValueError("lam must be positive and finite")
     rate = np.asarray(rate, dtype=float)
-    if np.any(lam * rate >= 0.5):
-        raise ValueError("no steady state for lam * rate >= 1/2")
-    return 6.0 * G * lam / ((1.0 - 2.0 * lam * rate) * (1.0 + 4.0 * lam * rate))
+    wi = lam * rate
+    if np.any(~np.isfinite(wi)) or np.any(wi >= 0.5) or np.any(wi <= -0.25):
+        raise ValueError("no steady state outside -1/4 < lam * rate < 1/2")
+    return 6.0 * G * lam / ((1.0 - 2.0 * wi) * (1.0 + 4.0 * wi))
 
 
 # ---------------------------------------------------------------------------------------
@@ -129,13 +141,13 @@ def two_layer_mobilities(L, delta, eta, eta_L):
     The radial velocity is ``r phi(z)`` with ``eta phi'' = -G`` in each layer, no slip at
     the plate ``z = h = L/2 + delta`` and symmetry at the mid-plane.  The integrals of
     ``phi`` are ``G M_s`` over ``0 < z < a = L/2`` and ``G M_L`` over the film:
-    ``M_s = a^3 / (3 eta) + a (h^2 - a^2) / (2 eta_L)``,
-    ``M_L = (2 h^3 / 3 - h^2 a + a^3 / 3) / (2 eta_L)``.
+    ``M_s = a^3 / (3 eta) + a delta (2 a + delta) / (2 eta_L)``,
+    ``M_L = delta^2 (3 a + 2 delta) / (6 eta_L)``.
     """
     a = 0.5 * np.asarray(L, dtype=float)
-    h = a + np.asarray(delta, dtype=float)
-    m_s = a**3 / (3.0 * eta) + a * (h**2 - a**2) / (2.0 * eta_L)
-    m_l = (2.0 * h**3 / 3.0 - h**2 * a + a**3 / 3.0) / (2.0 * eta_L)
+    d = np.asarray(delta, dtype=float)
+    m_s = a**3 / (3.0 * eta) + a * d * (2.0 * a + d) / (2.0 * eta_L)
+    m_l = d**2 * (3.0 * a + 2.0 * d) / (6.0 * eta_L)
     return m_s, m_l
 
 
@@ -147,8 +159,8 @@ def two_layer_force_coefficient(R, L, delta, eta, eta_L, edge=True):
     of the sample vanishes.  ``edge=False`` drops ``K`` (lubrication theory).
     """
     a = 0.5 * np.asarray(L, dtype=float)
-    h = a + np.asarray(delta, dtype=float)
-    phi_i = (h**2 - a**2) / (2.0 * eta_L)
+    d = np.asarray(delta, dtype=float)
+    phi_i = d * (2.0 * a + d) / (2.0 * eta_L)
     k = 0.0
     if edge:
         k = 4.0 * (eta * phi_i + a**2 / 3.0) + 2.0 * (eta - eta_L) * phi_i
@@ -174,8 +186,8 @@ def two_layer_profile(z, L, delta, eta, eta_L):
     z = np.asarray(z, dtype=float)
     a = 0.5 * L
     h = a + delta
-    phi = np.where(z <= a, (h**2 - a**2) / (2.0 * eta_L) + (a**2 - z**2) / (2.0 * eta),
-                   (h**2 - z**2) / (2.0 * eta_L))
+    phi = np.where(z <= a, delta * (2.0 * a + delta) / (2.0 * eta_L) + (a - z) * (a + z) / (2.0 * eta),
+                   (h - z) * (h + z) / (2.0 * eta_L))
     m_s, _ = two_layer_mobilities(L, delta, eta, eta_L)
     return phi / (m_s / a)
 
@@ -183,14 +195,18 @@ def two_layer_profile(z, L, delta, eta, eta_L):
 def shear_share(L, delta, eta, eta_L):
     """Share of the radial flow of the sample that is shear (parabolic), not plug."""
     a = 0.5 * np.asarray(L, dtype=float)
-    h = a + np.asarray(delta, dtype=float)
+    d = np.asarray(delta, dtype=float)
     shear = a**3 / (3.0 * eta)
-    return shear / (shear + a * (h**2 - a**2) / (2.0 * eta_L))
+    return shear / (shear + a * d * (2.0 * a + d) / (2.0 * eta_L))
 
 
 def two_layer_squeeze(t, f, R, L0, delta0, eta, eta_L, substeps=20, edge=True):
     """Thicknesses ``(L, delta)`` against time under a constant force (fourth-order Runge-Kutta on the logarithms)."""
     t = np.asarray(t, dtype=float)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite and strictly increasing with at least two points")
+    if not (R > 0 and L0 > 0 and delta0 > 0 and eta > 0 and eta_L > 0 and substeps >= 1):
+        raise ValueError("R, L0, delta0, eta, eta_L and substeps must be positive")
 
     def rhs(y):
         L, d = math.exp(y[0]), math.exp(y[1])

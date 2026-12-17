@@ -31,7 +31,7 @@ def test_taylor_convection_limit_and_wide_gap():
 def test_eccentric_torques():
     rotor, stator, res = ref.eccentric_torques_numerical(0.8, 0.0)
     assert rotor == pytest.approx(1.0, abs=1e-5) and stator == pytest.approx(1.0, abs=1e-5)
-    rotor, stator, res = ref.eccentric_torques_numerical(0.8, 0.5)
+    rotor, stator, _res = ref.eccentric_torques_numerical(0.8, 0.5)
     assert stator == pytest.approx(float(cl.eccentric_torque_lubrication(0.5, "stator")), rel=5e-3)
     assert 1.0 < rotor < float(cl.eccentric_torque_lubrication(0.5))
     assert float(cl.eccentric_torque_lubrication(0.1)) == pytest.approx(1.02, abs=2e-4)

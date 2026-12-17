@@ -26,15 +26,18 @@ LAMBDA_MAX = 8.0
 
 def wall_stress(dp, R, L, end_correction=0.0):
     """Wall shear stress ``dp R / (2 (L + e R))`` with the end correction ``e`` in radii."""
-    if R <= 0 or L <= 0:
-        raise ValueError("R and L must be positive")
-    return np.asarray(dp, dtype=float) * R / (2.0 * (L + end_correction * R))
+    if not (math.isfinite(R) and R > 0 and math.isfinite(L) and L > 0):
+        raise ValueError("R and L must be positive and finite")
+    denom = L + end_correction * R
+    if not (math.isfinite(denom) and denom > 0):
+        raise ValueError("L + end_correction * R must be positive and finite")
+    return np.asarray(dp, dtype=float) * R / (2.0 * denom)
 
 
 def apparent_rate(Q, R):
     """Apparent (Newtonian) wall shear rate ``4 Q / (pi R^3)``."""
-    if R <= 0:
-        raise ValueError("R must be positive")
+    if not (math.isfinite(R) and R > 0):
+        raise ValueError("R must be positive and finite")
     return 4.0 * np.asarray(Q, dtype=float) / (math.pi * R**3)
 
 
@@ -54,8 +57,18 @@ def power_law_factor(n):
 def log_slope(tau_w, rate_a):
     """``d ln rate_a / d ln tau_w`` of capillary data by second-order differences."""
     tau_w, rate_a = np.asarray(tau_w, dtype=float), np.asarray(rate_a, dtype=float)
-    if tau_w.size < 3 or np.any(np.diff(tau_w) <= 0) or np.any(rate_a <= 0):
-        raise ValueError("at least three points with increasing stress and positive rate are needed")
+    if (
+        tau_w.ndim != 1
+        or rate_a.ndim != 1
+        or tau_w.size != rate_a.size
+        or tau_w.size < 3
+        or np.any(~np.isfinite(tau_w))
+        or np.any(~np.isfinite(rate_a))
+        or np.any(tau_w <= 0)
+        or np.any(np.diff(tau_w) <= 0)
+        or np.any(rate_a <= 0)
+    ):
+        raise ValueError("at least three finite points with positive increasing stress and positive rate are needed")
     return np.gradient(np.log(rate_a), np.log(tau_w), edge_order=2)
 
 
@@ -96,22 +109,33 @@ def ellis_apparent_rate(tau_w, eta0, tau_half, alpha):
 
 def ellis_wall_stress(rate_a, eta0, tau_half, alpha):
     """Wall stress of an Ellis liquid at the apparent rate ``rate_a``, by bisection."""
+    if not (math.isfinite(eta0) and eta0 > 0 and math.isfinite(tau_half) and tau_half > 0 and math.isfinite(alpha) and alpha > 0):
+        raise ValueError("eta0, tau_half and alpha must be positive and finite")
     rate_a = np.atleast_1d(np.asarray(rate_a, dtype=float))
+    if np.any(~np.isfinite(rate_a)) or np.any(rate_a < 0.0):
+        raise ValueError("rate_a must be finite and non-negative")
     lo = np.zeros_like(rate_a)
     hi = eta0 * rate_a                               # the Newtonian stress is an upper bound
     for _ in range(200):
         mid = 0.5 * (lo + hi)
         low = ellis_apparent_rate(mid, eta0, tau_half, alpha) < rate_a
         lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
+        if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1.0)):
+            break
     return 0.5 * (lo + hi)
 
 
 def crossover_radius(n):
     """Radius (over ``R``) at which the power-law and the Newtonian shear rates are equal."""
     n = np.asarray(n, dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        x = (4.0 * n / (3.0 * n + 1.0)) ** (n / (1.0 - n))
-    return np.where(np.isclose(n, 1.0), math.exp(-0.25), x)
+    if np.any(~np.isfinite(n)) or np.any(n <= 0.0):
+        raise ValueError("n must be positive and finite")
+    d = n - 1.0
+    near = np.abs(d) < 1e-6
+    safe_n = np.where(near, 0.5, n)
+    x = (4.0 * safe_n / (3.0 * safe_n + 1.0)) ** (safe_n / (1.0 - safe_n))
+    taylor = np.exp(-0.25 - d / 32.0 + 5.0 * d**2 / 192.0)
+    return np.where(near, taylor, x)
 
 
 def single_point_error(n, fraction=SINGLE_POINT_FRACTION):
@@ -148,8 +172,10 @@ def bagley_fit(length_over_radius, dp, order=1):
     ``L/R = 0`` is ``2 tau_w`` and the intercept ``dp_end = 2 tau_w e``.
     Returns ``(tau_w, e, dp_end)``.
     """
+    if isinstance(order, bool) or not isinstance(order, int) or order < 1:
+        raise ValueError("order must be an integer >= 1")
     x, dp = np.asarray(length_over_radius, dtype=float), np.asarray(dp, dtype=float)
-    if x.size < order + 1:
+    if x.ndim != 1 or dp.ndim != 1 or x.size != dp.size or x.size < order + 1:
         raise ValueError("more dies are needed for this order")
     c = np.polyfit(x, dp, order)
     tau_w, dp_end = c[-2] / 2.0, c[-1]
@@ -205,8 +231,11 @@ def heating_stress_ratio_developed(Na):
 def heating_profile_developed(s, Na):
     """``beta (T - T_w)`` at the radius ``s = r/R`` in thermally developed flow at a fixed flow rate."""
     s = np.asarray(s, dtype=float)
-    c2 = 8.0 / Na                      # c^2 of Eq. (7.17) at a fixed flow rate
-    return 2.0 * np.log((1.0 + c2) / (s**4 + c2))
+    Na = np.asarray(Na, dtype=float)
+    if np.any(~np.isfinite(Na)) or np.any(Na < 0.0):
+        raise ValueError("Na must be finite and non-negative")
+    a = Na / 8.0
+    return 2.0 * (np.log1p(a) - np.log1p(a * s**4))
 
 
 def heating_flow_ratio_fixed_pressure(Lam, branch="lower"):
@@ -214,9 +243,13 @@ def heating_flow_ratio_fixed_pressure(Lam, branch="lower"):
 
     ``Lam = beta tau_w^2 R^2 / (k eta0)``; no steady state exists above ``Lam = 8``.
     """
+    if branch not in ("lower", "upper"):
+        raise ValueError("branch must be 'lower' or 'upper'")
     Lam = np.asarray(Lam, dtype=float)
-    if np.any(Lam > LAMBDA_MAX) or np.any(Lam <= 0):
+    if np.any(~np.isfinite(Lam)) or np.any(Lam > LAMBDA_MAX) or np.any(Lam <= 0.0):
         raise ValueError("Lam must lie in (0, 8]: above 8 there is no steady developed state")
     half = np.sqrt(8.0 / Lam)                         # c + 1/c = 2 half
-    c = half + np.sqrt(half**2 - 1.0) if branch == "lower" else half - np.sqrt(half**2 - 1.0)
-    return 1.0 + 1.0 / c**2
+    c_lo = half + np.sqrt(np.maximum(half**2 - 1.0, 0.0))
+    if branch == "lower":
+        return 1.0 + 1.0 / c_lo**2
+    return 1.0 + c_lo**2

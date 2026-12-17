@@ -1,0 +1,237 @@
+"""Structural, execution, MathJax, link, gallery, and metadata tests for all 36 notebooks and docs."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import nbformat
+import pytest
+import yaml
+
+import rheometrics
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _chapter_notebooks() -> list[Path]:
+    return sorted((ROOT / "notebooks").rglob("*.ipynb"))
+
+
+def _solution_notebooks() -> list[Path]:
+    return sorted((ROOT / "solutions").rglob("*.ipynb"))
+
+
+def _all_notebooks() -> list[Path]:
+    return _chapter_notebooks() + _solution_notebooks()
+
+
+def test_notebook_counts_and_pairing():
+    """All 18 chapters and 18 worked-solution notebooks exist and pair 1-to-1 by part and number."""
+    chapters = _chapter_notebooks()
+    solutions = _solution_notebooks()
+    assert len(chapters) == 18
+    assert len(solutions) == 18
+
+    ch_keys = [(p.parent.name, p.name[:2]) for p in chapters]
+    sol_keys = [(p.parent.name, p.name[:2]) for p in solutions]
+    assert ch_keys == sol_keys
+    assert [num for _, num in ch_keys] == [f"{i:02d}" for i in range(1, 19)]
+
+
+def test_notebook_execution_metadata_and_unique_ids():
+    """Every notebook is nbformat >= 4.5, freshly executed, with unique cell IDs and zero errors/stderr."""
+    seen_ids: set[str] = set()
+    total_pngs = 0
+
+    for path in _all_notebooks():
+        nb = nbformat.read(path, as_version=4)
+        assert nb.nbformat == 4 and nb.nbformat_minor >= 5, f"{path.name}: nbformat {nb.nbformat}.{nb.nbformat_minor}"
+        assert nb.metadata.get("kernelspec", {}).get("name") == "python3", f"{path.name}: kernelspec mismatch"
+        lang_info = nb.metadata.get("language_info", {})
+        assert "version" not in lang_info, f"{path.name}: leaked language_info.version"
+
+        expected_exec = 1
+        for i, cell in enumerate(nb.cells):
+            cid = cell.get("id")
+            assert cid and isinstance(cid, str), f"{path.name} cell {i}: missing cell id"
+            assert cid not in seen_ids, f"{path.name} cell {i}: duplicate cell id {cid!r}"
+            seen_ids.add(cid)
+            assert "execution" not in cell.metadata, f"{path.name} cell {i}: leaked execution metadata"
+
+            if cell.cell_type == "code":
+                assert cell.execution_count == expected_exec, (
+                    f"{path.name} cell {i}: expected execution_count {expected_exec}, got {cell.execution_count}"
+                )
+                expected_exec += 1
+                has_png = False
+                for out in cell.outputs:
+                    assert out.output_type != "error", f"{path.name} cell {i}: traceback {out.get('ename')}"
+                    if out.output_type == "stream" and out.get("name") == "stderr":
+                        assert not out.get("text", "").strip(), f"{path.name} cell {i}: stderr {out.get('text')!r}"
+                    if out.output_type == "display_data" and "image/png" in out.get("data", {}):
+                        has_png = True
+                        total_pngs += 1
+                if "plt.show()" in cell.source:
+                    assert has_png, f"{path.name} cell {i}: plt.show() captured no image/png output"
+
+    assert total_pngs >= 90, f"Expected at least 90 embedded figures across 36 notebooks, found {total_pngs}"
+
+
+def test_colab_badges_bootstrap_pedagogy_and_relative_links():
+    """Every notebook has a matching Colab badge, @main fallback bootstrap, valid links, and chapter pedagogy."""
+    link_re = re.compile(r"\[[^\]]*\]\(([^)#]+)(?:#[^)]*)?\)")
+    total_exercises = 0
+
+    for path in _all_notebooks():
+        rel_repo = path.relative_to(ROOT).as_posix()
+        expected_colab = f"https://colab.research.google.com/github/ktwyw/rheometry-by-computing/blob/main/{rel_repo}"
+        nb = nbformat.read(path, as_version=4)
+
+        md_cells = [c.source for c in nb.cells if c.cell_type == "markdown"]
+        code_cells = [c.source for c in nb.cells if c.cell_type == "code"]
+        md_text = "\n\n".join(md_cells)
+
+        assert expected_colab in md_cells[0], f"{path.name}: missing or mismatched Colab badge {expected_colab}"
+        assert "git+https://github.com/ktwyw/rheometry-by-computing.git@main" in code_cells[0], (
+            f"{path.name}: missing @main Colab pip fallback in first code cell"
+        )
+        assert "importlib.invalidate_caches()" in code_cells[0], (
+            f"{path.name}: missing importlib.invalidate_caches() in first code cell"
+        )
+
+        if path.parts[-3] == "notebooks":
+            assert "**Learning objectives**" in md_cells[0], f"{path.name}: missing Learning objectives"
+            assert "../../docs/notation.md" in md_cells[0], f"{path.name}: missing notation link"
+            assert "../../docs/errata_check.md" in md_cells[0], f"{path.name}: missing errata_check link"
+            assert "../../docs/references.md" in md_cells[0], f"{path.name}: missing references link"
+            ex_match = re.search(r"^## Exercises\b(.*?)(?:^## |\Z)", md_text, re.M | re.S)
+            assert ex_match is not None, f"{path.name}: missing '## Exercises' section"
+            ex_matches = re.findall(r"^[1-9]\.\s+\*\*", ex_match.group(1), re.M)
+            assert len(ex_matches) == 4, f"{path.name}: expected 4 numbered exercises, found {len(ex_matches)}"
+            total_exercises += len(ex_matches)
+
+        md_no_math = re.sub(r"\$\$.*?\$\$", "", md_text, flags=re.S)
+        md_no_math = re.sub(r"(?<!\\)\$[^$\n]+\$", "", md_no_math)
+        for target in link_re.findall(md_no_math):
+            target = target.strip()
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            resolved = (path.parent / target).resolve()
+            assert resolved.exists(), f"{path.name}: broken relative link {target!r}"
+
+    assert total_exercises == 72
+
+
+def test_mathjax_and_markdown_hygiene():
+    """Zero \\operatorname, zero bare ^*, and balanced unescaped $ delimiters across notebooks and docs."""
+    markdown_it = pytest.importorskip("markdown_it")
+    md = markdown_it.MarkdownIt()
+
+    def check_source(label: str, text: str) -> None:
+        assert r"\operatorname" not in text, f"{label}: contains unsupported \\operatorname"
+        assert "^*" not in text, f"{label}: contains bare ^* (use ^{{\\ast}} instead)"
+        tokens = md.parse(text)
+        for tok in tokens:
+            if tok.type == "inline" and tok.children:
+                prose = "".join(c.content for c in tok.children if c.type == "text")
+                cleaned = prose.replace(r"\$", "")
+                assert cleaned.count("$") % 2 == 0, f"{label}: unmatched '$' in prose: {prose!r}"
+
+    doc_files = [
+        ROOT / "README.md",
+        ROOT / "docs" / "intro.md",
+        ROOT / "docs" / "notation.md",
+        ROOT / "docs" / "errata_check.md",
+        ROOT / "docs" / "references.md",
+    ]
+    for doc in doc_files:
+        check_source(doc.relative_to(ROOT).as_posix(), doc.read_text(encoding="utf-8"))
+
+    for path in _all_notebooks():
+        nb = nbformat.read(path, as_version=4)
+        for i, cell in enumerate(nb.cells):
+            if cell.cell_type == "markdown":
+                check_source(f"{path.name}[{i}]", cell.source)
+
+
+def test_visuals_links_myst_toc_and_metadata_consistency():
+    """All gallery PNGs, 3 GIFs, relative doc links, myst.yml TOC, versions, and NU metadata are consistent."""
+    img_dir = ROOT / "docs" / "images"
+    pngs = sorted(img_dir.glob("ch*.png"))
+    assert len(pngs) == 37, f"Expected 37 gallery PNGs, found {len(pngs)}"
+    for p in pngs:
+        assert p.stat().st_size > 2000, f"Tiny or empty gallery image {p.name}"
+
+    required_gifs = [
+        "rotor_inertia_ringing.gif",
+        "falling_ball_basset.gif",
+        "filament_necking_hardening.gif",
+    ]
+    for name in required_gifs:
+        p = img_dir / name
+        assert p.is_file() and p.stat().st_size > 20_000, f"Missing or tiny animation {name}"
+
+    # Verify all local Markdown links, <img src>, and MyST {figure} paths in top-level & docs markdown
+    link_re = re.compile(r"(?:!\[[^\]]*\]|\[[^\]]*\])\(([^)#]+)(?:#[^)]*)?\)")
+    img_re = re.compile(r'<img\s+[^>]*src="([^"]+)"')
+    fig_re = re.compile(r"^```\{figure\}\s+(\S+)", re.M)
+
+    for doc_rel in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "DATA_LICENSE.md",
+        "docs/intro.md",
+        "docs/notation.md",
+        "docs/errata_check.md",
+        "docs/references.md",
+    ):
+        doc = ROOT / doc_rel
+        assert doc.is_file(), f"Missing {doc_rel}"
+        text = doc.read_text(encoding="utf-8")
+        targets = link_re.findall(text) + img_re.findall(text) + fig_re.findall(text)
+        for target in targets:
+            target = target.strip()
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            resolved = (doc.parent / target).resolve()
+            assert resolved.exists(), f"{doc_rel}: broken relative path {target!r}"
+
+    # Verify myst.yml YAML structure and complete 40-file TOC
+    myst_cfg = yaml.safe_load((ROOT / "myst.yml").read_text(encoding="utf-8"))
+    toc_files: list[str] = []
+
+    def collect_toc(items: list[dict]) -> None:
+        for entry in items:
+            if "file" in entry:
+                toc_files.append(entry["file"])
+            if "children" in entry:
+                collect_toc(entry["children"])
+
+    collect_toc(myst_cfg["project"]["toc"])
+    assert len(toc_files) == 40, f"Expected 40 TOC entries in myst.yml, found {len(toc_files)}"
+    for rel in toc_files:
+        assert (ROOT / rel).is_file(), f"myst.yml TOC references missing file {rel!r}"
+    expected_toc = {p.relative_to(ROOT).as_posix() for p in _all_notebooks()} | {
+        "docs/intro.md",
+        "docs/notation.md",
+        "docs/errata_check.md",
+        "docs/references.md",
+    }
+    assert set(toc_files) == expected_toc
+
+    # Verify single source of truth for dependencies (no duplicate requirements.txt)
+    assert not (ROOT / "requirements.txt").exists(), "requirements.txt should be removed (use pyproject.toml)"
+
+    # Verify version and NU affiliation consistency
+    version = rheometrics.__version__
+    assert f'version = "{version}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'version: "{version}"' in (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert f"## {version}" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"`{version}`" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+    for meta_rel in ("README.md", "docs/intro.md", "myst.yml", "CITATION.cff"):
+        text = (ROOT / meta_rel).read_text(encoding="utf-8")
+        assert "School of Engineering, Nazarbayev University" in text, f"{meta_rel}: missing NU School of Engineering"
+        assert "School of Engineering and Digital Sciences" not in text, f"{meta_rel}: outdated school name"
+        assert "yanwei.wang@nu.edu.kz" in text, f"{meta_rel}: missing NU email"

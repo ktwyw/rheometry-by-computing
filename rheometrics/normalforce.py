@@ -12,11 +12,17 @@ NumPy only.  SI units; angles in radians.
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
 
 TILT_EXPONENT = 0.5 * (math.sqrt(13.0) - 3.0)       # k(k + 3) = 1
+
+
+@functools.lru_cache(maxsize=32)
+def _leggauss(points: int):
+    return np.polynomial.legendre.leggauss(points)
 
 
 # ---------------------------------------------------------------------------------------
@@ -34,7 +40,7 @@ def squeeze_resistance_disks(R, h, eta):
 
 def squeeze_resistance(gap, R, eta, points=400, r_min=0.0):
     """``6 pi eta int r^3 / h(r)^3 dr`` from ``r_min`` to ``R`` for any axisymmetric gap ``h(r)`` (Gauss quadrature)."""
-    xg, wg = np.polynomial.legendre.leggauss(points)
+    xg, wg = _leggauss(int(points))
     r = 0.5 * (R - r_min) * (xg + 1.0) + r_min
     return 6.0 * math.pi * eta * float(np.sum(0.5 * (R - r_min) * wg * r**3 / gap(r) ** 3))
 
@@ -58,16 +64,27 @@ def indicated_force(t, force, lam, start=0.0):
     ``force`` is sampled at ``t`` and taken as linear between the samples; the response is
     then exact on each interval.
     """
+    if not (math.isfinite(float(lam)) and lam >= 0.0):
+        raise ValueError("lam must be finite and non-negative")
     t = np.asarray(t, dtype=float)
     force = np.asarray(force, dtype=float)
+    if t.ndim != 1 or force.ndim != 1 or t.size != force.size or t.size < 2 or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t and force must be 1D arrays of equal length >= 2 with strictly increasing t")
     out = np.empty_like(force)
     out[0] = start
+    if lam == 0.0:
+        out[1:] = force[1:]
+        return out
     for k in range(t.size - 1):
-        dt = t[k + 1] - t[k]
-        slope = (force[k + 1] - force[k]) / dt
-        decay = math.exp(-dt / lam)
-        # particular solution F(t) - lam * slope on the interval
-        out[k + 1] = force[k + 1] - lam * slope + (out[k] - force[k] + lam * slope) * decay
+        dt = float(t[k + 1] - t[k])
+        x = dt / lam
+        decay = math.exp(-x)
+        one_minus_decay = -math.expm1(-x)
+        if x < 1e-4:
+            c_slope = x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
+        else:
+            c_slope = 1.0 - one_minus_decay / x
+        out[k + 1] = out[k] * decay + force[k] * one_minus_decay + (force[k + 1] - force[k]) * c_slope
     return out
 
 
@@ -120,18 +137,29 @@ def simulate_gap(t, force, K, resistance, source_rate=None, delta0=0.0, substeps
 # Errors of the torque from the gap
 # ---------------------------------------------------------------------------------------
 def gap_offset_factor(eps):
-    """Newtonian torque of a cone whose gap is ``beta r + delta0`` over the ideal torque, ``eps = delta0 / (beta R) > 0``.
+    """Newtonian torque of a cone whose gap is ``beta r + delta0`` over the ideal torque, ``eps = delta0 / (beta R) >= 0``.
 
     ``3 int_0^1 x^3 / (x + eps) dx = 1 - 3 eps / 2 + 3 eps^2 - 3 eps^3 ln((1 + eps) / eps)``.
     """
-    eps = np.asarray(eps, dtype=float)
-    safe = np.where(eps > 0.0, eps, 1.0)
-    return np.where(eps > 0.0, 1.0 - 1.5 * safe + 3.0 * safe**2 - 3.0 * safe**3 * np.log((1.0 + safe) / safe), 1.0)
+    eps_arr = np.asarray(eps, dtype=float)
+    if np.any(~np.isfinite(eps_arr)) or np.any(eps_arr < 0.0):
+        raise ValueError("eps must be finite and non-negative")
+    large = eps_arr > 2.0
+    pos = (eps_arr > 0.0) & (~large)
+    safe_mid = np.where(pos, eps_arr, 1.0)
+    mid_val = 1.0 - 1.5 * safe_mid + 3.0 * safe_mid**2 - 3.0 * safe_mid**3 * np.log1p(1.0 / safe_mid)
+    safe_inv = np.where(large, 1.0 / np.where(large, eps_arr, 1.0), 0.0)
+    # 3 * sum_{m=0}^{59} (-1)^m / (m + 4) * (1 / eps)^(m + 1)
+    m = np.arange(60, dtype=float)
+    coeffs = 3.0 * ((-1.0) ** m) / (m + 4.0)
+    large_val = np.sum(coeffs * safe_inv[..., None] ** (m + 1.0), axis=-1)
+    out = np.where(large, large_val, np.where(pos, mid_val, 1.0))
+    return out if np.ndim(eps) else float(out)
 
 
 def gap_offset_factor_power_law(eps, n, points=200):
     """The same ratio for a power-law liquid, ``3 int_0^1 x^(2 + n) / (x + eps)^n dx``."""
-    xg, wg = np.polynomial.legendre.leggauss(points)
+    xg, wg = _leggauss(int(points))
     x = 0.5 * (xg + 1.0)
     return float(np.sum(0.5 * wg * 3.0 * x ** (2.0 + n) / (x + eps) ** n))
 

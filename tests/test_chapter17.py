@@ -3,7 +3,8 @@ import math
 import numpy as np
 import pytest
 
-from rheometrics import reference as ref, rotor as ro
+from rheometrics import reference as ref
+from rheometrics import rotor as ro
 
 R, H, I = 30e-3, 0.5e-3, 2e-5
 F = ro.disk_factor(R, H)

@@ -1,0 +1,466 @@
+"""Regression, edge-case, pure-NumPy isolation, and full-API coverage tests for rheometrics."""
+
+from __future__ import annotations
+
+import math
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+import rheometrics
+from rheometrics import (
+    annulus,
+    biaxial,
+    capillary,
+    compare,
+    cone_plate,
+    couette,
+    couette_limits,
+    extension,
+    falling_ball,
+    falling_cylinder,
+    free_surface,
+    indexers,
+    normalforce,
+    parallel_disks,
+    reference,
+    rotor,
+    signals,
+    sliding_plate,
+    slit,
+    squeeze,
+    transducer,
+)
+
+
+# ---------------------------------------------------------------------------------------
+# Package contract: version, lazy submodules, and pure-NumPy core isolation
+# ---------------------------------------------------------------------------------------
+def test_pure_numpy_core_isolation_and_version():
+    assert rheometrics.__version__ == "1.1.0"
+    code = (
+        "import sys, rheometrics; "
+        "assert 'scipy' not in sys.modules, 'scipy leaked into core import'; "
+        "assert 'matplotlib' not in sys.modules, 'matplotlib leaked into core import'; "
+        "assert rheometrics.__version__ == '1.1.0'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert rheometrics.reference is reference
+    assert hasattr(rheometrics.plotting, "JOSEY_CMAP_R")
+    with pytest.raises(AttributeError):
+        _ = rheometrics.nonexistent_submodule
+
+
+# ---------------------------------------------------------------------------------------
+# Critical regression fixes (C1-C6)
+# ---------------------------------------------------------------------------------------
+def test_c1_sparse_tilt_pressure_default_grid_and_zero_tilt():
+    r, phi, p = reference.tilt_pressure_numerical()  # default 400 x 64 (formerly 5.24 GB OOM)
+    assert p.shape == (400, 64)
+    assert np.all(np.isfinite(p))
+    # Amplitude at sin(phi) = 1 matches linear perturbation theory 6*(1 - r^k)
+    idx = np.argmin(np.abs(phi - 0.5 * math.pi))
+    exact = 6.0 * (1.0 - r**normalforce.TILT_EXPONENT)
+    assert np.allclose(p[10:, idx], exact[10:], rtol=5e-3)
+    assert reference.tilt_torques_numerical(0.0) == (1.0, 1.0)
+    with pytest.raises(ValueError):
+        reference.tilt_torques_numerical(1.0)
+    with pytest.raises(ValueError):
+        reference.tilt_pressure_numerical(e_small=0.0)
+
+
+def test_c2_couette_series_narrow_gap_truncation_and_tail_closure():
+    for kappa in (0.99, 0.995):
+        tau = np.geomspace(1.0, 1e3, 40)
+        omega = couette.angular_velocity(tau, kappa, lambda s: s / 2.5)
+        rate_exact = tau / 2.5
+        rate_full = couette.rate_from_data(tau, omega, kappa, method="series", terms=None)
+        rate_closed = couette.rate_from_data(tau, omega, kappa, method="series", terms=40)
+        assert np.allclose(rate_full[2:-2], rate_exact[2:-2], rtol=1e-4)
+        assert np.allclose(rate_closed[2:-2], rate_exact[2:-2], rtol=1e-4)
+    with pytest.raises(ValueError):
+        couette.rate_from_data([1.0, 2.0, 3.0], [1.0, 1.0, 1.0], 0.9, method="series")
+
+
+def test_c3_tanner_swell_round_trip_and_sensitivity():
+    swell_0 = free_surface.tanner_swell(0.0)
+    assert float(free_surface.n1_from_swell(swell_0, 1.0e4)) == pytest.approx(0.0, abs=1e-12)
+    with pytest.raises(ValueError):
+        free_surface.n1_from_swell(1.05, 1.0e4)
+    with pytest.raises(ValueError):
+        free_surface.swell_sensitivity(1.13)
+    assert float(free_surface.swell_sensitivity(1.5)) > 0.0
+
+
+def test_c4_capillary_heating_profile_isothermal_and_validation():
+    s = np.linspace(0.0, 1.0, 11)
+    assert np.allclose(capillary.heating_profile_developed(s, 0.0), 0.0)
+    assert np.allclose(capillary.heating_profile_developed(s, 1e-12), 0.25 * 1e-12 * (1.0 - s**4), rtol=1e-6)
+    with pytest.raises(ValueError):
+        capillary.heating_profile_developed(s, -1.0)
+
+
+def test_c5_squeeze_closing_rate_bounded_stress_and_sub_yield():
+    with pytest.raises(ValueError):
+        squeeze.closing_rate_general(1e6, 0.02, 1e-3, lambda g: np.full_like(g, 1.0))
+    with pytest.raises(ValueError):
+        squeeze.closing_rate_general(1e-10, 0.02, 1e-3, lambda g: 100.0 + g)
+    with pytest.raises(ValueError):
+        squeeze.closing_rate_general(-1.0, 0.02, 1e-3, lambda g: g)
+
+
+def test_c6_narrow_gap_positive_term_series_no_sign_flips():
+    k = 1.0 - 1e-6
+    eps = 1.0 - k
+    pi_num = float(falling_cylinder.pressure_number(k))
+    assert pi_num > 0.0
+    assert pi_num == pytest.approx(1.5 / eps**3, rel=1e-4)
+
+    q_ann = annulus.newtonian_flow_number(k)
+    assert q_ann > 0.0
+    assert q_ann == pytest.approx(annulus.slit_flow_number(k, n=1.0), rel=1e-5)
+
+    p_cent = float(couette_limits.centrifugal_pressure(k))
+    assert p_cent > 0.0
+    assert p_cent == pytest.approx(eps / 3.0, rel=1e-4)
+
+
+# ---------------------------------------------------------------------------------------
+# High & Medium numerical / validation regression fixes across Parts I-IV & reference
+# ---------------------------------------------------------------------------------------
+def test_part1_regressions_and_untested_functions():
+    # sliding_plate: scalar/2D startup_velocity, startup_stress continuity, small-fraction startup_time, diffusion_time
+    assert sliding_plate.diffusion_time(1e-3, 1.0, 1000.0) == pytest.approx(1e-3)
+    v_sc = sliding_plate.startup_velocity(0.5, 0.1)
+    assert np.ndim(v_sc) == 0 and 0.0 < float(v_sc) < 1.0
+    v_2d = sliding_plate.startup_velocity(np.array([[0.25, 0.5], [0.75, 1.0]]), 0.1)
+    assert v_2d.shape == (2, 2) and np.all(np.isfinite(v_2d))
+    assert float(sliding_plate.startup_stress(0.05 - 1e-12)) == pytest.approx(
+        float(sliding_plate.startup_stress(0.05 + 1e-12)), rel=1e-9
+    )
+    assert sliding_plate.startup_time(1e-6) > 0.0
+    osc = complex(sliding_plate.oscillation_factor(1e-8))
+    assert osc.real == pytest.approx(1.0, rel=1e-14)
+    assert osc.imag == pytest.approx(-1e-8 / 6.0, rel=1e-6)
+    with pytest.raises(ValueError):
+        sliding_plate.simulate(lambda t: 1.0, T_end=0.0)
+
+    # falling_ball: repeated-root basset_exact (5/8, 9/8), container constants, start_up_parameters, distance_fallen
+    d, rho_f, eta = 2e-3, 1000.0, 0.05
+    t_grid = np.array([1e-4, 1e-3, 5e-3, 2e-2])
+    for ratio, added in ((5.0 / 8.0, True), (9.0 / 8.0, False)):
+        rho_s = ratio * rho_f
+        u_ex = reference.basset_exact(t_grid, d, rho_s, rho_f, eta, added_mass=added)
+        u_tl = reference.inverse_laplace_talbot(
+            lambda s, rs=rho_s, am=added: reference.start_up_transform(s, d, rs, rho_f, eta, added_mass=am),
+            t_grid,
+        )
+        assert np.all(np.isfinite(u_ex))
+        assert np.allclose(u_ex, u_tl, rtol=1e-9)
+    consts = falling_ball.container_stream_function_constants(0.4, a=1.5, U=2.0)
+    assert len(consts) == 4 and all(math.isfinite(c) for c in consts)
+    g_eff, a_h, b_s, tau, u_s = falling_ball.start_up_parameters(d, 7800.0, rho_f, eta)
+    assert tau == pytest.approx(1.0 / b_s) and u_s == pytest.approx(g_eff * tau) and a_h > 0.0
+    t_lin = np.linspace(0.0, 2.0, 21)
+    assert falling_ball.distance_fallen(t_lin, 3.0 * np.ones_like(t_lin))[-1] == pytest.approx(6.0)
+    with pytest.raises(ValueError):
+        falling_ball.viscosity_from_fall(-1e-3, 7800.0, 1000.0, 0.1)
+    with pytest.raises(ValueError):
+        falling_ball.viscosity_from_fall(1e-3, 900.0, 1000.0, 0.1)
+    with pytest.raises(ValueError):
+        falling_ball.simulate_fall(np.array([0.0, np.nan, 1.0]), 1e-3, 7800.0, 1000.0, 0.1)
+    with pytest.raises(ValueError):
+        falling_ball.terminal_velocity(True, 7800.0, 1000.0, 0.1)
+
+    # couette: invalid 'at', large n no overflow, ellis_rate(0), krieger_elrod branch
+    with pytest.raises(ValueError):
+        couette.rate_power_law(1.0, 0.8, 1.0, at="middle")
+    assert float(couette.rate_power_law(1.0, 0.8, 100.0)) > 0.0
+    assert float(couette.ellis_rate(0.0, 10.0, 100.0, 2.5)) == 0.0
+    tau = np.geomspace(10.0, 1e3, 30)
+    om = couette.angular_velocity(tau, 0.9, lambda s: (s / 5.0) ** (1.0 / 0.6))
+    r_ke = couette.rate_from_data(tau, om, 0.9, method="krieger_elrod")
+    assert np.allclose(r_ke[2:-2], (tau[2:-2] / 5.0) ** (1.0 / 0.6), rtol=5e-3)
+    with pytest.raises(ValueError):
+        couette.log_slope([-1.0, 1.0, 2.0], [1.0, 2.0, 3.0])
+
+    # couette_limits: heating overflow, small Na, 2D array, taylor_number, nahme_number, reference fixes
+    ta = couette_limits.taylor_number(10.0, 0.01, 0.0125, 0.01, 1000.0)
+    re = couette_limits.reynolds_number(10.0, 0.01, 0.0125, 0.01, 1000.0)
+    assert ta == pytest.approx(re**2 * (0.0025 / 0.01))
+    assert couette_limits.nahme_number(1.0, 10.0, 0.03, 0.15) == pytest.approx(2.0)
+    assert couette_limits.nahme_number(1.0, 10.0, 0.03, 0.15, h=1e-3, n=0.5, m0=10.0) > 0.0
+    assert couette_limits.heating_stress_ratio(1e6, n=1.0) > 0.0
+    assert couette_limits.heating_stress_ratio(1e-14, n=1.0) == pytest.approx(1.0 - 1e-14 / 12.0, rel=1e-12)
+    assert couette_limits.heating_stress_ratio(0.0, n=0.5) == 1.0
+    na_2d = np.array([[0.0, 1.0], [5.0, 10.0]])
+    assert couette_limits.heating_stress_ratio(na_2d).shape == (2, 2)
+    assert couette_limits.heating_temperature_rise(na_2d).shape == (2, 2)
+    with pytest.raises(ValueError):
+        couette_limits.heating_stress_ratio(-1.0)
+    with pytest.raises(ValueError):
+        reference.heating_numerical(1.0, walls="invalid")
+    with pytest.raises(ValueError):
+        reference.couette_end_field(0.8123, 0.2, 1.0, n=20)
+    r_f, z_f, w_f = reference.couette_end_field(0.8, 0.2, 1.0, n=20)
+    assert r_f.shape == z_f.shape == w_f.shape == (21, 25)
+    # eccentric_torques_numerical at small kappa (previously kappa - 2*h <= 0!)
+    rot, stat, res = reference.eccentric_torques_numerical(0.08, 0.2)
+    assert rot > 1.0 and stat > 0.0 and res < 1e-4
+    # taylor_critical for counter-rotating cylinders (k_c > 4 exercises dynamic bracket expansion)
+    re_c, ta_c, k_c = reference.taylor_critical(0.8, mu=-1.5, n=60)
+    assert re_c > 0.0 and ta_c > 0.0 and k_c > 4.0
+
+    # cone_plate & parallel_disks
+    assert float(cone_plate.newtonian_rate_error(1e-6)) == pytest.approx(0.5e-12, rel=1e-9)
+    assert float(cone_plate.torque_ratio_gap_error(1e4)) == pytest.approx(0.75e-4, rel=1e-3)
+    assert float(cone_plate.plate_stress(1.0, 0.025)) == pytest.approx(3.0 / (2.0 * math.pi * 0.025**3))
+    assert float(parallel_disks.rim_rate(10.0, 0.025, 1e-3)) == pytest.approx(250.0)
+    assert float(parallel_disks.torque_ratio_drowned(0.05)) == pytest.approx(1.0 + 0.05 * 2.0 / math.pi * (math.log(2.0) + 1.0), rel=0.1)
+    with pytest.raises(ValueError):
+        parallel_disks.rim_rate(10.0, -0.025, 1e-3)
+
+
+def test_part2_regressions_and_untested_functions():
+    # capillary
+    assert float(capillary.wall_rate(100.0, 1.0)) == pytest.approx(100.0)
+    assert float(capillary.nahme_number(10.0, 100.0, 1e-3, 0.03, 0.15)) == pytest.approx(5.0e-3)
+    assert float(capillary.graetz_length(0.02, 1e-3, 100.0, 1e-7)) > 0.0
+    assert float(capillary.heating_flow_ratio_fixed_pressure(1e-10, branch="upper")) == pytest.approx(
+        3.2e11, rel=1e-6
+    )
+    with pytest.raises(ValueError):
+        capillary.heating_flow_ratio_fixed_pressure(1.0, branch="sideways")
+    with pytest.raises(ValueError):
+        capillary.bagley_fit([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], order=0)
+    with pytest.raises(ValueError):
+        capillary.wall_stress(1e5, 1e-3, 1e-3, end_correction=-2.0)
+    assert float(capillary.crossover_radius(1.0 + 1e-7)) == pytest.approx(
+        math.exp(-0.25 - 1e-7 / 32.0), rel=1e-12
+    )
+
+    # slit: small-aspect symmetry, tiny-b pressure_profile, parallel hole pressure, wall_rate, nahme_number
+    assert slit.newtonian_flow_factor(1e-4) > 0.0
+    assert slit.newtonian_flow_factor(1e-4) == pytest.approx(1e-8 * (1.0 - 0.6302 * 1e-4), rel=1e-3)
+    p_tiny_b = slit.pressure_profile(0.05, 1e6, b=1e-12, p_exit=1e4)
+    # Exact O(b) expansion: p_exit + G0*x*(1 + b*p_exit) + 0.5*b*(G0*x)^2 = 60000.00175
+    assert float(p_tiny_b) == pytest.approx(60000.00175, rel=1e-12)
+    assert float(slit.wall_rate(90.0, 1.0)) == pytest.approx(90.0)
+    assert float(slit.nahme_number(10.0, 100.0, 1e-3, 0.03, 0.15)) == pytest.approx(5.0e-3)
+    assert float(slit.crossover_fraction(1.0 + 1e-7)) == pytest.approx(
+        math.exp(-1.0 / 3.0 - 1e-7 / 18.0), rel=1e-12
+    )
+    tau = np.geomspace(10.0, 1e3, 25)
+    p_h_par = slit.hole_pressure_from_n1(tau, lambda s: -0.2 * s**2, slot="parallel")
+    n2_rec = slit.normal_stress_from_hole_pressure(tau, p_h_par, slot="parallel")
+    assert np.allclose(n2_rec[2:-2], -0.2 * tau[2:-2] ** 2, rtol=1e-3)
+    with pytest.raises(ValueError):
+        slit.newtonian_wall_stress_profile(3.0, aspect=4.0)
+    with pytest.raises(ValueError):
+        slit.profile_fit([0.01, 0.02, 0.03], [1e5, 2e5, 3e5], order=0)
+    # Shear-thickening duct_power_law_numerical (n > 1 Picard under-relaxation)
+    duct_st = reference.duct_power_law_numerical(4.0, n=1.5, cells=8, tol=1e-7)
+    assert 0.5 < duct_st["factor"] < 1.0
+
+    # annulus: narrow-gap small-n power law + wall_stress_slit + apparent_rate_slit
+    q_pl, lam_pl = annulus.power_law_flow_number(0.995, 0.1)
+    assert q_pl > 0.0 and 0.995 < lam_pl < 1.0
+    assert q_pl == pytest.approx(annulus.slit_flow_number(0.995, 0.1), rel=1e-2)
+    assert float(annulus.wall_stress_slit(1e5, 0.01, 0.9)) == pytest.approx(50.0)
+    assert float(annulus.apparent_rate_slit(1e-6, 0.01, 0.9)) > 0.0
+
+    # squeeze: 2D force_general, duplicate rates guard, force_function, edge_stress, extension=False
+    g_2d = np.array([[1.0, 2.0], [3.0, 4.0]])
+    f_2d = squeeze.force_general(0.02, 1e-3, g_2d, lambda x: 5.0 * x)
+    assert f_2d.shape == (2, 2)
+    assert squeeze.force_function([10.0], lambda x: 2.0 * x)[0] == pytest.approx(5.0)
+    assert float(squeeze.edge_stress(100.0, 0.02, 1e-3, 1.0)) == pytest.approx(
+        100.0 * 1e-3 * 4.0 / (2.0 * math.pi * 0.02**3)
+    )
+    assert float(squeeze.constant_volume_force(10.0, 1e-6, 1e-3, 1e-4, extension=False)) < float(
+        squeeze.constant_volume_force(10.0, 1e-6, 1e-3, 1e-4, extension=True)
+    )
+    with pytest.raises(ValueError):
+        squeeze.flow_curve_from_squeeze(100.0, 0.02, [1e-3, 1e-3, 0.5e-3], [1e-4, 1e-4, 1e-4])
+    # Noisy squeeze data producing a negative deduced stress should not crash under np.errstate
+    with np.errstate(invalid="ignore"):
+        g_noisy, t_noisy, eta_noisy, slope_noisy = squeeze.flow_curve_from_squeeze(
+            100.0, 0.02, [2e-3, 1.5e-3, 1.0e-3], [1e-4, 1.01e-4, 5e-4]
+        )
+    assert len(g_noisy) == len(t_noisy) == len(eta_noisy) == len(slope_noisy) == 3
+
+    # compare: array kappa, unknown setup key, dynamic taylor_reynolds, window validation
+    arr_ratio = compare.apparent_ratio("couette", 0.5, kappa=np.array([0.8, 0.9]))
+    assert arr_ratio.shape == (2,) and np.all(arr_ratio > 1.0)
+    with pytest.raises(ValueError):
+        compare.apparent_ratio("couette", 0.5, kappa=1.0)
+    with pytest.raises(ValueError):
+        compare.limits("couette", [1.0, 10.0], [1.0, 1.0], 1000.0, 0.02, 0.2, setup={"typo": 1.0})
+    lim_narrow = compare.limits("couette", [1.0, 1000.0], [0.001, 0.001], 1000.0, 0.02, 0.2, setup={"kappa": 0.95})
+    assert "inertia" in lim_narrow
+    with pytest.raises(ValueError):
+        compare.window([1.0, 2.0], [True])
+
+    # free_surface: trough_bulge_quadratic_exact at gamma=0, tiny gamma, huge gamma; trough_forcing, momentum_factor
+    x_tr = np.linspace(0.0, 0.02, 21)
+    h0 = free_surface.trough_bulge_quadratic_exact(x_tr, 0.02, 100.0, 9800.0, 0.0)
+    assert np.allclose(h0, (100.0 / 9800.0) * (0.02**2 / 3.0 - x_tr**2))
+    h_tiny = free_surface.trough_bulge_quadratic_exact(x_tr, 0.02, 100.0, 9800.0, 1e-14)
+    assert np.all(np.isfinite(h_tiny)) and h_tiny[-1] == pytest.approx(0.0, abs=1e-15)
+    h_huge = free_surface.trough_bulge_quadratic_exact(x_tr, 0.02, 100.0, 9800.0, 1e6)
+    assert np.all(np.isfinite(h_huge))
+    assert float(free_surface.trough_forcing(0.01, 0.02, 100.0, lambda s: -0.1 * s**2)[0]) < 0.0
+    assert float(free_surface.momentum_factor(1.0)) == pytest.approx(4.0 / 3.0)
+    with pytest.raises(ValueError):
+        free_surface.n2_from_bulge(np.array([0.001, 0.002, 0.003]), np.zeros(3), 1000.0, 0.2)
+
+
+def test_part3_regressions_and_untested_functions():
+    # extension: lower pole Wi=-1, rate=0, array rate, simulate_slices t0 != 0, steady lower pole
+    zz, rr = extension.maxwell_stress_growth(1.5, -1.0, 100.0, 1.0)
+    assert math.isfinite(float(zz)) and math.isfinite(float(rr))
+    assert float(rr) == pytest.approx(100.0 * 1.5)
+    assert float(extension.maxwell_viscosity_growth(2.0, 0.0, 100.0, 0.5, eta_s=10.0)) == pytest.approx(
+        3.0 * 100.0 * 0.5 * (1.0 - math.exp(-4.0)) + 30.0
+    )
+    rates = np.array([0.0, 0.1, 0.5])
+    assert extension.maxwell_viscosity_growth(1.0, rates, 100.0, 1.0).shape == (3,)
+    with pytest.raises(ValueError):
+        extension.maxwell_viscosity_steady(-1.0, 100.0, 1.0)
+    a0 = np.array([1.0, 0.98, 1.0])
+    l0 = np.array([0.45, 0.1, 0.45])
+    r_zero = extension.simulate_slices(np.linspace(0.0, 1.0, 11), 1.0, a0, l0, model="maxwell")
+    r_shift = extension.simulate_slices(np.linspace(10.0, 11.0, 11), 1.0, a0, l0, model="maxwell")
+    assert np.allclose(r_zero["area"], r_shift["area"], rtol=1e-12)
+    assert np.allclose(r_zero["force"], r_shift["force"], rtol=1e-12)
+
+    # biaxial: lower pole Wi=-0.25, rate=0, thin-film cancellation, two_layer_rates
+    rr_b, zz_b = biaxial.maxwell_stress_growth(1.5, -0.25, 100.0, 1.0)
+    assert math.isfinite(float(rr_b)) and float(zz_b) == pytest.approx(100.0 * 1.5)
+    assert float(biaxial.maxwell_viscosity_growth(2.0, 0.0, 100.0, 0.5)) == pytest.approx(
+        6.0 * 100.0 * 0.5 * (1.0 - math.exp(-4.0))
+    )
+    with pytest.raises(ValueError):
+        biaxial.maxwell_viscosity_steady(-0.25, 100.0, 1.0)
+    L_b, d_b = 1.0e-2, 1.0e-12
+    _ms, ml = biaxial.two_layer_mobilities(L_b, d_b, 1e5, 1.0)
+    assert ml == pytest.approx(d_b**2 * (1.5 * L_b + 2.0 * d_b) / 6.0, rel=1e-13)
+    dL, dd = biaxial.two_layer_rates(10.0, 0.025, 0.01, 1e-4, 1e5, 1.0)
+    assert dL < 0.0 and dd < 0.0
+
+    # indexers: funnel_integral cusp split, sink_rate(0), bubble overpressure=0 / R=0, gravity-assisted newtonian_draw_force
+    assert indexers.funnel_integral(1.0, 1.0, points=80) == pytest.approx(2.0 / 3.0, rel=1e-12)
+    assert indexers.funnel_integral(1.0, 0.0, points=80) == pytest.approx(0.5, rel=1e-12)
+    assert indexers.sink_rate(1e-6, 1e-3, 0.0) == 0.0
+    assert indexers.bubble_radius_newtonian(0.5, 1e-3, 0.0, 100.0, gamma=0.04) == pytest.approx(
+        1e-3 - 0.04 * 0.5 / (2.0 * 100.0)
+    )
+    assert float(indexers.bubble_apparent_viscosity(0.0, -1e-4, 1e3, gamma=0.04)) == pytest.approx(
+        3.0 * 0.08 / (4.0 * 1e-4)
+    )
+    # Inertia lowers required nozzle force below 0.5 * newtonian_fibre_force; non-zero x[0] also tested
+    x_in = np.linspace(0.02, 0.12, 51)
+    f_in = indexers.newtonian_draw_force(5.0, x_in, eta=5.0, Q=1e-6, v0=0.5, rho=1200.0, g=0.0)
+    f_n0 = indexers.newtonian_fibre_force(5.0, 1e-6, 5.0, 0.10)
+    assert f_in is not None and 0.0 < f_in < 0.5 * f_n0
+    v_in, _ = indexers.spin_newtonian(x_in, f_in, 5.0, 1e-6, 0.5, rho=1200.0, g=0.0)
+    assert v_in[-1] / 0.5 == pytest.approx(5.0, rel=1e-5)
+    # Overwhelming gravity makes D = 5 unreachable without buckling -> returns None
+    assert indexers.newtonian_draw_force(5.0, x_in, eta=10.0, Q=1e-7, v0=0.05, rho=1200.0, g=9.81) is None
+    with pytest.raises(ValueError):
+        indexers.draw_force(5.0, lambda f: f, 10.0, 5.0)
+
+
+def test_part4_regressions_and_untested_functions():
+    # transducer: overdamped free_twist, clamped critical_viscosity, stiff simulate
+    th_od = transducer.free_twist(np.array([0.0, 1.0, 10.0]), 1.0, 0.0, c=1e4, K=1.0, I=1e-4)
+    assert np.all(np.isfinite(th_od)) and th_od[1] == pytest.approx(math.exp(-1e-4), rel=1e-6)
+    assert transducer.critical_viscosity(0.025, 0.04, 1.0, 1e-4, xi=1.0) == 0.0
+    th_stiff, _ = transducer.simulate(np.linspace(0.0, 0.05, 11), lambda t: 1.0, K=100.0, I=1e-4, C=0.01, substeps=2)
+    assert np.all(np.isfinite(th_stiff))
+
+    # normalforce: indicated_force at lam=0 & tiny dt/lam; gap_offset_factor at huge eps
+    t_nf = np.linspace(0.0, 1e-6, 11)
+    f_nf = 10.0 * t_nf / 1e-6
+    assert np.allclose(normalforce.indicated_force(t_nf, f_nf, 0.0)[1:], f_nf[1:])
+    fi_small = normalforce.indicated_force(t_nf, np.ones_like(t_nf), lam=1.0e2, start=0.0)
+    assert fi_small[-1] == pytest.approx(1.0 - math.exp(-1e-8), rel=1e-10)
+    assert float(normalforce.gap_offset_factor(1e6)) == pytest.approx(0.75e-6, rel=1e-5)
+    with pytest.raises(ValueError):
+        normalforce.gap_offset_factor(-0.1)
+
+    # rotor: loop_velocity decay for t > 2*t_up, ramp_velocity, overdamped creep_kelvin_voigt, tie-safe measure_ringing
+    assert float(rotor.ramp_velocity(1.0, 1e-3, 1e-3, 1e-5)) > 0.0
+    t_loop = np.array([-0.1, 0.0, 0.5, 1.0, 2.0, 3.0, 5.0])
+    w_loop = rotor.loop_velocity(t_loop, slope=1e-3, t_up=1.0, b=1e-3, I=5e-4)
+    assert w_loop[0] == 0.0 and w_loop[1] == 0.0
+    assert np.all(w_loop[2:] > 0.0) and w_loop[-1] < w_loop[-2] < w_loop[-3]
+    th_kv = rotor.creep_kelvin_voigt(np.array([0.0, 1.0, 100.0]), M=1.0, k=1.0, b=1e4, I=1e-4)
+    assert np.all(np.isfinite(th_kv)) and th_kv[1] == pytest.approx(1.0 - math.exp(-1e-4), rel=1e-5)
+    # Flat-peak tie in measure_ringing
+    t_ring = np.linspace(0.0, 2.0, 201)
+    y_ring = 1.0 - np.exp(-0.5 * t_ring) * np.cos(10.0 * t_ring)
+    w_meas, dec_meas = rotor.measure_ringing(t_ring, y_ring, final=1.0)
+    assert w_meas == pytest.approx(10.0, rel=1e-2) and dec_meas > 0.0
+
+    # signals: solid plateau in moduli_from_relaxation, omega=0, low_pass tiny dt/tau, array moduli, multiwave empty
+    t_sls = np.geomspace(1e-3, 20.0, 400)
+    G_eq, G1, lam1 = 500.0, 1000.0, 0.5
+    G_sls = G_eq + G1 * np.exp(-t_sls / lam1)
+    w_sls = np.array([0.0, 1e-3, 1.0, 10.0])
+    g_star = signals.moduli_from_relaxation(t_sls, G_sls, w_sls)
+    assert g_star[0].real == pytest.approx(G_eq, rel=1e-6) and g_star[0].imag == 0.0
+    exact_sls = G_eq + signals.maxwell_moduli(w_sls[1:], [G1], [lam1])
+    assert np.allclose(g_star[1:], exact_sls, rtol=2e-3)
+    assert np.allclose(signals.low_pass(t_nf, f_nf, 0.0), f_nf)
+    lp_small = signals.low_pass(t_nf, np.ones_like(t_nf), tau=1.0e2, start=0.0)
+    assert lp_small[-1] == pytest.approx(1.0 - math.exp(-1e-8), rel=1e-10)
+    g1_arr, g2_arr = signals.moduli(np.array([10.0, 20.0]), np.array([1.0, 2.0]), np.array([0.0, 0.5 * math.pi]))
+    assert np.allclose(g1_arr, [10.0, 0.0], atol=1e-12) and np.allclose(g2_arr, [0.0, 10.0], atol=1e-12)
+    assert np.allclose(signals.multiwave(t_nf, 1.0, [], []), 0.0)
+    with pytest.raises(ValueError):
+        signals.multiwave(t_nf, 1.0, [1, 3], [0.1])
+
+
+# ---------------------------------------------------------------------------------------
+# Plotting helper contracts (Josey 2024 palette, smart panel_label, figure guards)
+# ---------------------------------------------------------------------------------------
+def test_plotting_module_contracts():
+    import matplotlib as mpl
+    import matplotlib.pyplot as plt
+
+    from rheometrics import plotting
+
+    plotting.use_style()
+    assert mpl.rcParams["figure.dpi"] == 180
+    assert "josey2024" in mpl.colormaps
+    assert "josey2024_r" in mpl.colormaps
+    assert len(plotting.palette(5)) == 5
+    with pytest.raises(ValueError):
+        plotting.palette(True)
+    with pytest.raises(ValueError):
+        plotting.palette(0)
+
+    fig, axes = plotting.figure(1, 2)
+    try:
+        t_top = plotting.panel_label(axes[0], "(a)")
+        assert t_top.get_va() == "top" and t_top.get_ha() == "left"
+        t_bot = plotting.panel_label(axes[1], "(b)", x=0.96, y=0.06)
+        assert t_bot.get_va() == "bottom" and t_bot.get_ha() == "right"
+        axes[0].loglog([1.0, 10.0], [1.0, 100.0])
+        plotting.slope_triangle(axes[0], 2.0, 4.0, 2.0)
+    finally:
+        plt.close(fig)
+
+    fig_custom, ax_custom = plotting.figure(1, 1, figsize=(6.0, 4.0))
+    try:
+        assert ax_custom is not None
+        assert tuple(fig_custom.get_size_inches()) == pytest.approx((6.0, 4.0))
+    finally:
+        plt.close(fig_custom)
+
+    with pytest.raises(ValueError):
+        plotting.figure(1, 3)

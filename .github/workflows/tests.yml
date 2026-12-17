@@ -3,18 +3,169 @@ name: tests
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  lint:
+    name: Ruff lint
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.10", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip ruff
+      - run: ruff check .
+
+  minimal-core-wheel:
+    name: Pure-NumPy core wheel (no SciPy or Matplotlib)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build wheel and verify pure-NumPy runtime in isolated venv
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --outdir /tmp/dist
+          python -m venv /tmp/min_env
+          /tmp/min_env/bin/python -m pip install --upgrade pip
+          /tmp/min_env/bin/pip install /tmp/dist/rheometrics-*.whl
+          cd /tmp
+          /tmp/min_env/bin/python - << 'PY'
+          import importlib.util, sys, types
+
+          assert importlib.util.find_spec("scipy") is None, "scipy must not be installed with core wheel"
+          assert importlib.util.find_spec("matplotlib") is None, "matplotlib must not be installed with core wheel"
+
+          import rheometrics as rm
+          assert rm.__version__ == "1.1.0"
+
+          core_modules = [
+              name for name in rm.__all__
+              if isinstance(getattr(rm, name), types.ModuleType)
+          ]
+          assert len(core_modules) == 20, f"expected 20 core modules in __all__, got {len(core_modules)}"
+          assert "scipy" not in sys.modules
+          assert "matplotlib" not in sys.modules
+
+          for optional in ("reference", "plotting"):
+              try:
+                  getattr(rm, optional)
+              except ModuleNotFoundError:
+                  pass
+              else:
+                  raise AssertionError(f"rheometrics.{optional} must raise ModuleNotFoundError without extras")
+
+          u = rm.falling_ball.terminal_velocity(3e-3, 7800.0, 900.0, 1.0, D=25e-3)
+          eta = rm.falling_ball.viscosity_from_fall(3e-3, 7800.0, 900.0, u, D=25e-3)
+          assert abs(eta - 1.0) < 1e-12
+          print(f"Pure-NumPy core wheel OK (v{rm.__version__}, {len(core_modules)} modules, eta={eta:.6f})")
+          PY
+
+  sdist:
+    name: Source distribution (sdist) build & full pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build, unpack, and test source distribution
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --sdist --outdir /tmp/sdist_dist
+          mkdir -p /tmp/sdist_check
+          tar -xzf /tmp/sdist_dist/*.tar.gz -C /tmp/sdist_check --strip-components=1
+          cd /tmp/sdist_check
+          pip install -e ".[test]"
+          pytest -p no:cacheprovider -W error -q
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: ubuntu-latest
+            python-version: "3.14"
+          - os: windows-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[test]"
-      - run: pytest -q
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+      - name: Run full test suite
+        env:
+          MPLBACKEND: Agg
+        run: pytest -p no:cacheprovider -W error -q
+
+  notebooks:
+    name: Execute all 36 notebooks cleanly (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install package and notebook execution dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[notebooks]"
+      - name: Execute all 18 chapters and 18 solution notebooks in parallel
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          python - << 'PY'
+          import os
+          from concurrent.futures import ProcessPoolExecutor, as_completed
+          from pathlib import Path
+          import nbclient, nbformat
+
+          def run_one(path_str: str) -> str:
+              os.environ.pop("MPLBACKEND", None)
+              p = Path(path_str)
+              nb = nbformat.read(p, as_version=4)
+              nbclient.NotebookClient(
+                  nb,
+                  timeout=600,
+                  kernel_name="python3",
+                  resources={"metadata": {"path": str(p.parent)}},
+              ).execute()
+              return path_str
+
+          files = sorted(str(p) for p in Path("notebooks").rglob("*.ipynb")) + sorted(
+              str(p) for p in Path("solutions").rglob("*.ipynb")
+          )
+          assert len(files) == 36, f"Expected 36 notebooks, found {len(files)}"
+          with ProcessPoolExecutor(max_workers=2) as pool:
+              futs = {pool.submit(run_one, f): f for f in files}
+              for fut in as_completed(futs):
+                  print("ok", fut.result(), flush=True)
+          PY

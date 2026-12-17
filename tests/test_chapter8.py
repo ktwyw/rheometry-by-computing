@@ -24,7 +24,7 @@ def test_working_equations():
     rate_a = slit.ellis_apparent_rate(tau, *ellis)
     assert np.allclose(slit.apparent_rate_of_stress(tau, rate), rate_a, rtol=1e-12)
     assert np.allclose(slit.ellis_wall_stress(rate_a, *ellis), tau, rtol=1e-10)
-    r, v = slit.viscosity_from_data(tau, rate_a)
+    r, _v = slit.viscosity_from_data(tau, rate_a)
     assert np.max(np.abs(r / rate(tau) - 1)[1:-1]) < 1e-3
 
 

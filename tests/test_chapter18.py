@@ -3,7 +3,9 @@ import math
 import numpy as np
 import pytest
 
-from rheometrics import rotor as ro, signals as sg, transducer as td
+from rheometrics import rotor as ro
+from rheometrics import signals as sg
+from rheometrics import transducer as td
 
 G_I = np.array([1e5, 3e4, 1e4, 3e3])
 L_I = np.array([0.01, 0.1, 1.0, 10.0])

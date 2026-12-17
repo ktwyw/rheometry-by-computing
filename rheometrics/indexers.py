@@ -17,6 +17,8 @@ import math
 
 import numpy as np
 
+from .extension import _phi1
+
 
 def _rk4(rhs, y0, x, substeps):
     y = np.array(y0, dtype=float)
@@ -101,17 +103,52 @@ def spin_newtonian(x, f_nozzle, eta, Q, v0, rho=0.0, g=9.81, gamma=0.0, substeps
     Returns ``None`` if the tension cannot carry the fibre (the velocity would fall), and
     an infinite velocity if the fibre is drawn without limit.
     """
-    def rhs(y):
-        v = math.exp(min(max(y[0], -50.0), 50.0))
-        dlnv = (y[1] - gamma * math.sqrt(math.pi * Q / v)) / (3.0 * eta * Q)
-        return np.array([dlnv, rho * Q * v * dlnv - rho * g * Q / v])
+    x_arr = np.asarray(x, dtype=float)
+    n = x_arr.size
+    lnv = math.log(v0)
+    F = float(f_nozzle)
+    inv_3etaQ = 1.0 / (3.0 * eta * Q)
+    c_surf = gamma * math.sqrt(math.pi * Q)
+    rhoQ = rho * Q
+    rhogQ = rho * g * Q
+    lnvs = np.empty(n, dtype=float)
+    Fs = np.empty(n, dtype=float)
+    lnvs[0], Fs[0] = lnv, F
 
-    out = _rk4(rhs, [math.log(v0), f_nozzle], np.asarray(x, dtype=float), substeps)
-    if not np.all(np.isfinite(out)) or np.any(out[:, 0] > 50.0):      # drawn without limit
-        return np.full(out.shape[0], np.inf), out[:, 1]
-    if np.any(np.diff(out[:, 0]) < 0.0):
+    for k in range(n - 1):
+        h = (x_arr[k + 1] - x_arr[k]) / substeps
+        h2 = 0.5 * h
+        h6 = h / 6.0
+        for _ in range(substeps):
+            v = math.exp(max(-50.0, min(lnv, 50.0)))
+            k1_0 = (F - c_surf / math.sqrt(v)) * inv_3etaQ
+            k1_1 = rhoQ * v * k1_0 - rhogQ / v
+
+            lnv2, F2 = lnv + h2 * k1_0, F + h2 * k1_1
+            v = math.exp(max(-50.0, min(lnv2, 50.0)))
+            k2_0 = (F2 - c_surf / math.sqrt(v)) * inv_3etaQ
+            k2_1 = rhoQ * v * k2_0 - rhogQ / v
+
+            lnv3, F3 = lnv + h2 * k2_0, F + h2 * k2_1
+            v = math.exp(max(-50.0, min(lnv3, 50.0)))
+            k3_0 = (F3 - c_surf / math.sqrt(v)) * inv_3etaQ
+            k3_1 = rhoQ * v * k3_0 - rhogQ / v
+
+            lnv4, F4 = lnv + h * k3_0, F + h * k3_1
+            v = math.exp(max(-50.0, min(lnv4, 50.0)))
+            k4_0 = (F4 - c_surf / math.sqrt(v)) * inv_3etaQ
+            k4_1 = rhoQ * v * k4_0 - rhogQ / v
+
+            lnv += h6 * (k1_0 + 2.0 * k2_0 + 2.0 * k3_0 + k4_0)
+            F += h6 * (k1_1 + 2.0 * k2_1 + 2.0 * k3_1 + k4_1)
+            if not (math.isfinite(lnv) and math.isfinite(F)) or lnv > 50.0:
+                Fs[k + 1 :] = F
+                return np.full(n, np.inf), Fs
+        lnvs[k + 1], Fs[k + 1] = lnv, F
+
+    if np.any(np.diff(lnvs) < 0.0):
         return None
-    return np.exp(out[:, 0]), out[:, 1]
+    return np.exp(lnvs), Fs
 
 
 def spin_maxwell(x, f, G, lam, Q, v0, trr0=0.0, substeps=4):
@@ -121,54 +158,145 @@ def spin_maxwell(x, f, G, lam, Q, v0, trr0=0.0, substeps=4):
     polymer stress at the nozzle, ``trr0``, carries the history of the liquid in the die.
     ``dv/dx = (tau_xx - tau_rr) / (lam (3 G + tau_xx + 2 tau_rr))``.
     """
-    def rhs(y):
-        v, txx, trr = math.exp(min(max(y[0], -50.0), 50.0)) if math.isfinite(y[0]) else math.inf, y[1], y[2]
-        dv = (txx - trr) / (lam * (3.0 * G + txx + 2.0 * trr))
-        return np.array([dv / v, (2.0 * G * lam * dv + 2.0 * lam * dv * txx - txx) / (lam * v),
-                         (-G * lam * dv - lam * dv * trr - trr) / (lam * v)])
+    x_arr = np.asarray(x, dtype=float)
+    n = x_arr.size
+    lnv = math.log(v0)
+    txx = f * v0 / Q + trr0
+    trr = float(trr0)
+    inv_lam = 1.0 / lam
+    three_G = 3.0 * G
+    two_G_lam = 2.0 * G * lam
+    G_lam = G * lam
 
-    out = _rk4(rhs, [math.log(v0), f * v0 / Q + trr0, trr0], np.asarray(x, dtype=float), substeps)
+    lnvs = np.empty(n, dtype=float)
+    txxs = np.empty(n, dtype=float)
+    trrs = np.empty(n, dtype=float)
+    lnvs[0], txxs[0], trrs[0] = lnv, txx, trr
+
+    for k in range(n - 1):
+        h = (x_arr[k + 1] - x_arr[k]) / substeps
+        h2 = 0.5 * h
+        h6 = h / 6.0
+        for _ in range(substeps):
+            if not (math.isfinite(lnv) and math.isfinite(txx) and math.isfinite(trr)):
+                lnv = math.inf
+                break
+            v = math.exp(max(-50.0, min(lnv, 50.0)))
+            den = three_G + txx + 2.0 * trr
+            if den == 0.0:
+                lnv = math.inf
+                break
+            dv = (txx - trr) * inv_lam / den
+            inv_lv = inv_lam / v
+            k1_0 = dv / v
+            k1_1 = (two_G_lam * dv + 2.0 * lam * dv * txx - txx) * inv_lv
+            k1_2 = (-G_lam * dv - lam * dv * trr - trr) * inv_lv
+
+            lnv2, txx2, trr2 = lnv + h2 * k1_0, txx + h2 * k1_1, trr + h2 * k1_2
+            v = math.exp(max(-50.0, min(lnv2, 50.0))) if math.isfinite(lnv2) else math.inf
+            den = three_G + txx2 + 2.0 * trr2
+            if not math.isfinite(v) or den == 0.0:
+                lnv = math.inf
+                break
+            dv = (txx2 - trr2) * inv_lam / den
+            inv_lv = inv_lam / v
+            k2_0 = dv / v
+            k2_1 = (two_G_lam * dv + 2.0 * lam * dv * txx2 - txx2) * inv_lv
+            k2_2 = (-G_lam * dv - lam * dv * trr2 - trr2) * inv_lv
+
+            lnv3, txx3, trr3 = lnv + h2 * k2_0, txx + h2 * k2_1, trr + h2 * k2_2
+            v = math.exp(max(-50.0, min(lnv3, 50.0))) if math.isfinite(lnv3) else math.inf
+            den = three_G + txx3 + 2.0 * trr3
+            if not math.isfinite(v) or den == 0.0:
+                lnv = math.inf
+                break
+            dv = (txx3 - trr3) * inv_lam / den
+            inv_lv = inv_lam / v
+            k3_0 = dv / v
+            k3_1 = (two_G_lam * dv + 2.0 * lam * dv * txx3 - txx3) * inv_lv
+            k3_2 = (-G_lam * dv - lam * dv * trr3 - trr3) * inv_lv
+
+            lnv4, txx4, trr4 = lnv + h * k3_0, txx + h * k3_1, trr + h * k3_2
+            v = math.exp(max(-50.0, min(lnv4, 50.0))) if math.isfinite(lnv4) else math.inf
+            den = three_G + txx4 + 2.0 * trr4
+            if not math.isfinite(v) or den == 0.0:
+                lnv = math.inf
+                break
+            dv = (txx4 - trr4) * inv_lam / den
+            inv_lv = inv_lam / v
+            k4_0 = dv / v
+            k4_1 = (two_G_lam * dv + 2.0 * lam * dv * txx4 - txx4) * inv_lv
+            k4_2 = (-G_lam * dv - lam * dv * trr4 - trr4) * inv_lv
+
+            lnv += h6 * (k1_0 + 2.0 * k2_0 + 2.0 * k3_0 + k4_0)
+            txx += h6 * (k1_1 + 2.0 * k2_1 + 2.0 * k3_1 + k4_1)
+            trr += h6 * (k1_2 + 2.0 * k2_2 + 2.0 * k3_2 + k4_2)
+        lnvs[k + 1], txxs[k + 1], trrs[k + 1] = lnv, txx, trr
+
     with np.errstate(over="ignore", invalid="ignore"):
-        return np.exp(out[:, 0]), out[:, 1], out[:, 2]
+        return np.exp(lnvs), txxs, trrs
 
 
-def draw_force(draw_ratio, velocity_of_force, lower, upper, iterations=60):
+def draw_force(draw_ratio, velocity_of_force, lower, upper, iterations=60, rtol=1e-13):
     """Tension that gives the draw ratio: bisection on ``ln f`` between ``lower`` and ``upper``.
 
     ``velocity_of_force(f)`` returns the ratio ``v_L / v_0`` or ``None``.  Returns ``None``
-    if the draw ratio is not reached at ``upper``.
+    if the draw ratio is not reached at ``upper`` or is already exceeded at ``lower``.
     """
+    if not (math.isfinite(lower) and math.isfinite(upper) and 0.0 < lower < upper):
+        raise ValueError("lower and upper must satisfy 0 < lower < upper")
+
     def miss(f):
         d = velocity_of_force(f)
         return -1.0 if d is None else d - draw_ratio
 
-    if miss(upper) < 0.0:
+    if miss(upper) < 0.0 or miss(lower) > 0.0:
         return None
-    lo, hi = lower, upper
+    lo, hi = float(lower), float(upper)
     for _ in range(iterations):
         mid = math.sqrt(lo * hi)
         if miss(mid) > 0.0:
             hi = mid
         else:
             lo = mid
+        if hi - lo <= rtol * hi:
+            break
+    final = velocity_of_force(hi)
+    if final is None or not math.isfinite(final) or abs(final - draw_ratio) > 1e-3 * max(1.0, draw_ratio):
+        return None
     return hi
 
 
 def newtonian_draw_force(draw_ratio, x, eta, Q, v0, rho=0.0, g=9.81, gamma=0.0):
     """Tension at the nozzle that draws a Newtonian fibre with weight, inertia and surface tension to the draw ratio."""
     x = np.asarray(x, dtype=float)
+    length = float(x[-1] - x[0])
+    if not (math.isfinite(length) and length > 0.0):
+        raise ValueError("x must span a positive fibre length")
 
     def ratio(f):
         out = spin_newtonian(x, f, eta, Q, v0, rho, g, gamma)
         return None if out is None else out[0][-1] / v0
 
-    f = 0.5 * newtonian_fibre_force(eta, Q, draw_ratio, x[-1])
+    f = 0.5 * newtonian_fibre_force(eta, Q, draw_ratio, length)
+    d = ratio(f)
+    if d is not None and d > draw_ratio:
+        upper = f
+        lower = f
+        for _ in range(200):
+            lower *= 0.5
+            dl = ratio(lower)
+            if dl is None or dl <= draw_ratio:
+                return draw_force(draw_ratio, ratio, lower, upper)
+            upper = lower
+        return None
     lower = f
     for _ in range(200):
+        f *= 1.3
         d = ratio(f)
         if d is not None and d > draw_ratio:
             return draw_force(draw_ratio, ratio, lower, f)
-        lower, f = f, 1.3 * f
+        lower = f
     return None
 
 
@@ -182,7 +310,11 @@ def maxwell_draw_limit(deborah):
 # ---------------------------------------------------------------------------------------
 def sink_rate(Q, R0, half_angle):
     """Extension rate at the orifice for sink flow in a cone, ``Q sin^3(phi) / (pi R0^3 (1 - cos(phi)))``."""
-    return Q * math.sin(half_angle) ** 3 / (math.pi * R0**3 * (1.0 - math.cos(half_angle)))
+    if not (math.isfinite(R0) and R0 > 0.0):
+        raise ValueError("R0 must be positive and finite")
+    if not (math.isfinite(half_angle) and 0.0 <= half_angle <= math.pi):
+        raise ValueError("half_angle must lie in [0, pi]")
+    return Q * math.sin(half_angle) * (1.0 + math.cos(half_angle)) / (math.pi * R0**3)
 
 
 def cogswell(dp, tau_w, gamma_a, n, planar=False):
@@ -203,9 +335,20 @@ def cogswell(dp, tau_w, gamma_a, n, planar=False):
 
 def funnel_integral(n, t, points=400):
     """``int_0^1 |2 - ((3n + 1)/n) s^(1 + 1/n)|^(t + 1) s ds`` of the developed power-law profile."""
-    xg, wg = np.polynomial.legendre.leggauss(points)
-    s = 0.5 * (xg + 1.0)
-    return float(np.sum(0.5 * wg * np.abs(2.0 - (3.0 * n + 1.0) / n * s ** (1.0 + 1.0 / n)) ** (t + 1.0) * s))
+    if not (math.isfinite(n) and n > 0.0 and math.isfinite(t) and t > -1.0):
+        raise ValueError("n must be positive and t > -1")
+    s_star = (2.0 * n / (3.0 * n + 1.0)) ** (n / (n + 1.0))
+    half_pts = max(points // 2, 16)
+    xg, wg = np.polynomial.legendre.leggauss(half_pts)
+    s1 = 0.5 * s_star * (xg + 1.0)
+    w1 = 0.5 * s_star * wg
+    s2 = 0.5 * (1.0 - s_star) * (xg + 1.0) + s_star
+    w2 = 0.5 * (1.0 - s_star) * wg
+    c = (3.0 * n + 1.0) / n
+    p = 1.0 + 1.0 / n
+    part1 = float(np.sum(w1 * np.maximum(2.0 - c * s1**p, 0.0) ** (t + 1.0) * s1))
+    part2 = float(np.sum(w2 * np.maximum(c * s2**p - 2.0, 0.0) ** (t + 1.0) * s2))
+    return part1 + part2
 
 
 def funnel_coefficients(Q, K, n, l, t, profile=True):
@@ -250,9 +393,11 @@ def funnel_pressure_drop_numerical(Q, R0, K, n, l, t, contraction, profile=True,
     w = 0.5 * (hi - lo) * wg
     total = 0.0
     golden = 0.5 * (math.sqrt(5.0) - 1.0)
-    for uk, wk in zip(u, w):
+    for uk, wk in zip(u, w, strict=True):
         R = math.exp(uk)
-        cost = lambda q: a * R ** (-3.0 * n - 1.0) * math.exp(-q) + b * math.exp(t * q) * R ** (-3.0 * t - 1.0)
+
+        def cost(q, R_val=R):
+            return a * R_val ** (-3.0 * n - 1.0) * math.exp(-q) + b * math.exp(t * q) * R_val ** (-3.0 * t - 1.0)
         q_lo, q_hi = -40.0, 40.0                             # q = ln |R'|
         c, d = q_hi - golden * (q_hi - q_lo), q_lo + golden * (q_hi - q_lo)
         for _ in range(120):
@@ -273,10 +418,17 @@ def funnel_invert(gamma_a, dp, K, n, R0, profile=True):
     """
     gamma_a = np.asarray(gamma_a, dtype=float)
     dp = np.asarray(dp, dtype=float)
+    if gamma_a.ndim != 1 or dp.ndim != 1 or gamma_a.size != dp.size or gamma_a.size < 2:
+        raise ValueError("at least two matching points for gamma_a and dp are needed")
+    if np.any(gamma_a <= 0.0) or np.any(dp <= 0.0):
+        raise ValueError("gamma_a and dp must be positive")
     slope, _ = np.polyfit(np.log(gamma_a), np.log(dp), 1)
+    if slope >= n + 1.0:
+        raise ValueError("log-log slope must be strictly below n + 1")
     t = slope / (n + 1.0 - slope)
     Q = gamma_a * math.pi * R0**3 / 4.0
-    unit = np.array([funnel_pressure_drop(q, R0, K, n, 1.0, t, profile=profile) for q in Q])
+    dp_unit_Q = funnel_pressure_drop(1.0, R0, K, n, 1.0, t, profile=profile)
+    unit = dp_unit_Q * Q ** (t * (n + 1.0) / (t + 1.0))
     l = float(np.exp(np.mean(np.log(dp / unit))) ** (t + 1.0))
     return l, float(t)
 
@@ -358,11 +510,16 @@ def bubble_radius_newtonian(t, R0, overpressure, eta, gamma=0.0):
     ``overpressure`` is the pressure far away minus the pressure in the bubble;
     ``4 eta dR/dt = -(overpressure R + 2 gamma)``.
     """
-    shift = 2.0 * gamma / overpressure
-    return np.maximum((R0 + shift) * np.exp(-overpressure * np.asarray(t, dtype=float) / (4.0 * eta)) - shift, 0.0)
+    if not (math.isfinite(eta) and eta > 0.0 and math.isfinite(R0) and R0 >= 0.0):
+        raise ValueError("eta must be positive and R0 non-negative")
+    t_arr = np.asarray(t, dtype=float)
+    x = overpressure * t_arr / (4.0 * eta)
+    radius = R0 * np.exp(-x) - gamma * t_arr / (2.0 * eta) * _phi1(x)
+    out = np.maximum(radius, 0.0)
+    return out if np.ndim(t) else float(out)
 
 
 def bubble_apparent_viscosity(R, dRdt, overpressure, gamma=0.0):
-    """Apparent uniaxial viscosity ``3 (overpressure + 2 gamma / R) R / (4 (-dR/dt))``, equal to ``3 eta`` for a Newtonian liquid."""
+    """Apparent uniaxial viscosity ``3 (overpressure * R + 2 gamma) / (4 (-dR/dt))``, equal to ``3 eta`` for a Newtonian liquid."""
     R = np.asarray(R, dtype=float)
-    return 3.0 * (overpressure + 2.0 * gamma / R) * R / (4.0 * (-np.asarray(dRdt, dtype=float)))
+    return 3.0 * (overpressure * R + 2.0 * gamma) / (4.0 * (-np.asarray(dRdt, dtype=float)))

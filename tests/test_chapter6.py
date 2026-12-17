@@ -12,7 +12,7 @@ R = 12.5e-3
 def test_power_law_torque_and_rim_stress():
     for n in (1.0, 0.5, 0.25):
         rate = np.geomspace(0.1, 100, 9)
-        M = pdk.torque(rate, R, lambda g: 3.0 * g**n)
+        M = pdk.torque(rate, R, lambda g, n_val=n: 3.0 * g**n_val)
         assert np.allclose(M, 2 * np.pi * R**3 * 3.0 * rate**n / (3 + n), rtol=1e-11)
         assert np.allclose(pdk.rim_stress(M, R, pdk.log_slope(rate, M)), 3.0 * rate**n, rtol=1e-9)
         assert np.allclose(pdk.apparent_stress(M, R) / (3.0 * rate**n), 4 / (3 + n), rtol=1e-11)

@@ -48,9 +48,20 @@ SPHERE_FIRST_ORDER = 9.0 / 4.0
 # ----------------------------------------------------------------------------------------
 
 def _positive(name: str, value) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be positive and finite, got {value!r}")
     v = float(value)
     if not (v > 0.0) or not math.isfinite(v):
         raise ValueError(f"{name} must be positive and finite, got {value!r}")
+    return v
+
+
+def _nonnegative(name: str, value) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be non-negative and finite, got {value!r}")
+    v = float(value)
+    if not (v >= 0.0) or not math.isfinite(v):
+        raise ValueError(f"{name} must be non-negative and finite, got {value!r}")
     return v
 
 
@@ -126,6 +137,10 @@ def container_stream_function_constants(lam, a=1.0, U=1.0):
     lam = float(_ratio(lam, LAMBDA_MAX_SPHERE, "container_stream_function_constants"))
     if lam == 0.0:
         raise ValueError("lam must be positive for a finite container")
+    a = _positive("a", a)
+    U = float(U)
+    if not math.isfinite(U):
+        raise ValueError(f"U must be finite, got {U!r}")
     b = a / lam
     M = np.zeros((4, 4))
     rhs = np.zeros(4)
@@ -207,7 +222,9 @@ def terminal_velocity(d, rho_s, rho_f, eta, D=None, inertia="oseen", g=G):
     """
     _positive("d", d)
     _positive("eta", eta)
-    if rho_s <= rho_f:
+    _positive("g", g)
+    _nonnegative("rho_f", rho_f)
+    if isinstance(rho_s, bool) or not math.isfinite(float(rho_s)) or rho_s <= rho_f:
         raise ValueError("the ball must be denser than the liquid")
     f_inertia = _inertia_function(inertia)
     target = stokes_velocity(d, rho_s, rho_f, eta, g) / _wall(d, D)
@@ -233,7 +250,12 @@ def viscosity_from_fall(d, rho_s, rho_f, U, D=None, inertia="oseen", g=G, tol=1e
     contains ``eta`` itself, so the formula is iterated to a fixed point (it converges
     quickly because the inertia factor is close to 1).
     """
+    _positive("d", d)
     _positive("U", U)
+    _positive("g", g)
+    _nonnegative("rho_f", rho_f)
+    if isinstance(rho_s, bool) or not math.isfinite(float(rho_s)) or rho_s <= rho_f:
+        raise ValueError("the ball must be denser than the liquid")
     f_inertia = _inertia_function(inertia)
     K_w = _wall(d, D)
     eta = stokes_viscosity(d, rho_s, rho_f, U, g) / K_w
@@ -261,6 +283,9 @@ def start_up_parameters(d, rho_s, rho_f, eta, g=G, added_mass=True):
     """
     _positive("d", d)
     _positive("eta", eta)
+    _positive("g", g)
+    _positive("rho_s", rho_s)
+    _nonnegative("rho_f", rho_f)
     R = 0.5 * d
     V = 4.0 / 3.0 * math.pi * R**3
     M = (rho_s + (0.5 * rho_f if added_mass else 0.0)) * V
@@ -283,8 +308,8 @@ def simulate_fall(t, d, rho_s, rho_f, eta, history=True, added_mass=True, g=G, d
     """
     _positive("drag_factor", drag_factor)
     t = np.asarray(t, dtype=float)
-    if t.ndim != 1 or t.size < 2 or t[0] != 0.0 or np.any(np.diff(t) <= 0.0):
-        raise ValueError("t must be strictly increasing and start at 0")
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or t[0] != 0.0 or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite, strictly increasing and start at 0")
     g_eff, a, b, _, _ = start_up_parameters(d, rho_s, rho_f, eta, g, added_mass)
     b *= drag_factor
     c = a / math.sqrt(math.pi) if history else 0.0

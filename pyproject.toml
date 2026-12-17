@@ -1,24 +1,81 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rheometrics"
-version = "1.0.0"
+version = "1.1.0"
 description = "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE", "DATA_LICENSE.md"]
 authors = [{ name = "Yanwei Wang", email = "yanwei.wang@nu.edu.kz" }]
-dependencies = ["numpy>=1.24"]
+keywords = [
+    "rheometry",
+    "rheology",
+    "viscometry",
+    "normal-stresses",
+    "extensional-rheometry",
+    "non-newtonian-fluids",
+    "scientific-computing",
+    "engineering-education",
+    "jupyter-book",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = ["numpy>=1.24,<3"]
 
 [project.urls]
 Homepage = "https://ktwyw.github.io/rheometry-by-computing/"
+Documentation = "https://ktwyw.github.io/rheometry-by-computing/"
 Repository = "https://github.com/ktwyw/rheometry-by-computing"
+Issues = "https://github.com/ktwyw/rheometry-by-computing/issues"
 
 [project.optional-dependencies]
-book = ["scipy>=1.10", "matplotlib>=3.7", "jupyter-book>=2", "nbformat", "nbclient", "ipykernel"]
-test = ["pytest>=7", "scipy>=1.10", "matplotlib>=3.7"]
+reference = ["scipy>=1.10,<2"]
+plotting = ["matplotlib>=3.7,<4"]
+notebooks = [
+    "scipy>=1.10,<2",
+    "matplotlib>=3.7,<4",
+    "Pillow>=10.0",
+    "jupyterlab>=4,<5",
+    "nbformat>=5.9,<6",
+    "nbclient>=0.10,<1",
+    "ipykernel>=6.25,<8",
+]
+book = ["jupyter-book>=2.0.0"]
+test = [
+    "pytest>=8.0",
+    "scipy>=1.10,<2",
+    "matplotlib>=3.7,<4",
+    "nbformat>=5.9,<6",
+    "markdown-it-py>=3.0",
+    "pyyaml>=6.0",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "scipy>=1.10,<2",
+    "matplotlib>=3.7,<4",
+    "Pillow>=10.0",
+    "jupyterlab>=4,<5",
+    "nbformat>=5.9,<6",
+    "nbclient>=0.10,<1",
+    "ipykernel>=6.25,<8",
+    "markdown-it-py>=3.0",
+    "pyyaml>=6.0",
+]
 
 [tool.setuptools]
 packages = ["rheometrics"]
@@ -26,3 +83,17 @@ packages = ["rheometrics"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "-q"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["notebooks", "solutions", "_build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+ignore = ["E501", "E731", "E741", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/make_animations.py" = ["E402"]

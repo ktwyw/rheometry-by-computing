@@ -55,22 +55,26 @@ def ramp_velocity(t, slope, b, I):
 
 
 def loop_velocity(t, slope, t_up, b, I):
-    """Angular velocity for a torque that rises as ``slope * t`` until ``t_up`` and falls back at the same rate to zero at ``2 t_up``."""
-    t = np.asarray(t, dtype=float)
+    """Angular velocity for a torque that rises as ``slope * t`` until ``t_up``, falls back to zero at ``2 t_up``, and stays zero thereafter."""
+    t_arr = np.asarray(t, dtype=float)
     ti = I / b
-    up = ramp_velocity(np.minimum(t, t_up), slope, b, I)
-    s = np.maximum(t - t_up, 0.0)
-    w_turn = float(ramp_velocity(t_up, slope, b, I))
+    t_up_f = float(t_up)
+    up = ramp_velocity(np.clip(t_arr, 0.0, t_up_f), slope, b, I)
+    s = np.clip(t_arr - t_up_f, 0.0, t_up_f)
+    w_turn = float(ramp_velocity(t_up_f, slope, b, I))
     # falling branch: I w' + b w = slope (t_up - s), w(0) = w_turn
-    particular = slope / b * (t_up - s + ti)
-    down = particular + (w_turn - slope / b * (t_up + ti)) * np.exp(-s / ti)
-    return np.where(t <= t_up, up, down)
+    particular = slope / b * (t_up_f - s + ti)
+    down = particular + (w_turn - slope / b * (t_up_f + ti)) * np.exp(-s / ti)
+    w_end = slope / b * ti + (w_turn - slope / b * (t_up_f + ti)) * math.exp(-t_up_f / ti)
+    tail = w_end * np.exp(-np.maximum(t_arr - 2.0 * t_up_f, 0.0) / ti)
+    out = np.where(t_arr <= 0.0, 0.0, np.where(t_arr <= t_up_f, up, np.where(t_arr <= 2.0 * t_up_f, down, tail)))
+    return out if np.ndim(t) else float(out)
 
 
 def loop_torque(t, slope, t_up):
     """The commanded torque of the loop."""
     t = np.asarray(t, dtype=float)
-    return slope * np.where(t <= t_up, t, np.maximum(2.0 * t_up - t, 0.0))
+    return slope * np.where(t <= 0.0, 0.0, np.where(t <= t_up, t, np.maximum(2.0 * t_up - t, 0.0)))
 
 
 def corrected_torque(t, angle, motor_torque, I, xi=0.0):
@@ -104,9 +108,10 @@ def creep_kelvin_voigt(t, M, k, b, I):
     if w > 0.0:
         return M / k * (1.0 - np.exp(-a * t) * (np.cos(w * t) + a / w * np.sin(w * t)))
     s = math.sqrt(a * a - k / I)
-    s1, s2 = -a + s, -a - s
     if s == 0.0:
         return M / k * (1.0 - np.exp(-a * t) * (1.0 + a * t))
+    s2 = -a - s
+    s1 = (k / I) / s2                                # rationalized to avoid cancellation when a^2 >> k/I
     return M / k * (1.0 - (s2 * np.exp(s1 * t) - s1 * np.exp(s2 * t)) / (s2 - s1))
 
 
@@ -132,14 +137,22 @@ def measure_ringing(t, angle, final=None):
         final = float(np.mean(y[-max(y.size // 10, 1):]))
     d = y - final
     times, values = [], []
-    for i in range(1, d.size - 1):
-        if (d[i] - d[i - 1]) * (d[i + 1] - d[i]) < 0.0:
+    i = 1
+    while i < d.size - 1:
+        dl = d[i] - d[i - 1]
+        dr = d[i + 1] - d[i]
+        if dl * dr < 0.0:
             den = d[i - 1] - 2.0 * d[i] + d[i + 1]
             shift = 0.5 * (d[i - 1] - d[i + 1]) / den
             times.append(t[i] + shift * (t[i + 1] - t[i]))
             values.append(abs(d[i] - 0.25 * (d[i - 1] - d[i + 1]) * shift))
+        elif dr == 0.0 and dl != 0.0 and i + 2 < d.size and dl * (d[i + 2] - d[i + 1]) < 0.0:
+            times.append(0.5 * (t[i] + t[i + 1]))
+            values.append(abs(d[i]))
+            i += 1
         if len(times) == 5:
             break
+        i += 1
     if len(times) < 3:
         raise ValueError("fewer than three extrema: the curve does not ring")
     times, values = np.array(times), np.array(values)
@@ -161,34 +174,114 @@ def simulate(t, motor_torque, I, b_solvent=0.0, modes=(), k=0.0, xi=0.0, substep
     still of second order because ``I > 0``.
     """
     t = np.asarray(t, dtype=float)
-    modes = tuple(modes)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite and strictly increasing with at least two points")
+    if not (math.isfinite(I) and I > 0.0 and substeps >= 1):
+        raise ValueError("I must be positive and substeps >= 1")
+    modes = tuple((float(bj), float(lj)) for bj, lj in modes)
+    for _, lj in modes:
+        if not (math.isfinite(lj) and lj > 0.0):
+            raise ValueError("Maxwell mode relaxation times must be positive and finite")
     nm = len(modes)
+    inv_I = 1.0 / I
+    damp = float(b_solvent + xi)
+    k_eff = float(k) + sum(bj / lj for bj, lj in modes)
+    max_rate = max(
+        math.sqrt(max(k_eff, 0.0) * inv_I),
+        damp * inv_I,
+        max((1.0 / lj for _, lj in modes), default=0.0),
+    )
 
-    def rhs(time, y):
-        theta, w = y[0], y[1]
-        sample = k * theta + b_solvent * w + float(np.sum(y[2:]))
-        out = np.empty_like(y)
-        out[0] = w
-        out[1] = (motor_torque(time) - sample - xi * w) / I
-        for j, (bj, lj) in enumerate(modes):
-            out[2 + j] = (bj * w - y[2 + j]) / lj
-        return out
+    n = t.size
+    angles = np.empty(n, dtype=float)
+    speeds = np.empty(n, dtype=float)
+    theta, w = 0.0, 0.0
+    angles[0], speeds[0] = 0.0, 0.0
 
-    y = np.zeros(2 + nm)
-    angles, speeds = [0.0], [0.0]
-    for i in range(t.size - 1):
-        h = (t[i + 1] - t[i]) / substeps
-        time = t[i]
-        for _ in range(substeps):
-            k1 = rhs(time, y)
-            k2 = rhs(time + 0.5 * h, y + 0.5 * h * k1)
-            k3 = rhs(time + 0.5 * h, y + 0.5 * h * k2)
-            k4 = rhs(time + h, y + h * k3)
-            y = y + h * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
+    if nm == 0:
+        for i in range(n - 1):
+            dt = float(t[i + 1] - t[i])
+            n_sub = max(int(substeps), math.ceil(dt * max_rate))
+            h = dt / n_sub
+            h2, h6 = 0.5 * h, h / 6.0
+            time = float(t[i])
+            for _ in range(n_sub):
+                m0 = motor_torque(time)
+                mm = motor_torque(time + h2)
+                m1 = motor_torque(time + h)
+
+                k1_0 = w
+                k1_1 = (m0 - k * theta - damp * w) * inv_I
+                th2, w2 = theta + h2 * k1_0, w + h2 * k1_1
+                k2_0 = w2
+                k2_1 = (mm - k * th2 - damp * w2) * inv_I
+                th3, w3 = theta + h2 * k2_0, w + h2 * k2_1
+                k3_0 = w3
+                k3_1 = (mm - k * th3 - damp * w3) * inv_I
+                th4, w4 = theta + h * k3_0, w + h * k3_1
+                k4_0 = w4
+                k4_1 = (m1 - k * th4 - damp * w4) * inv_I
+
+                theta += h6 * (k1_0 + 2.0 * k2_0 + 2.0 * k3_0 + k4_0)
+                w += h6 * (k1_1 + 2.0 * k2_1 + 2.0 * k3_1 + k4_1)
+                time += h
+            angles[i + 1], speeds[i + 1] = theta, w
+        return angles, speeds
+
+    b_vec = [bj for bj, _ in modes]
+    inv_l = [1.0 / lj for _, lj in modes]
+    m_state = [0.0] * nm
+    m2 = [0.0] * nm
+    m3 = [0.0] * nm
+    m4 = [0.0] * nm
+    k1m = [0.0] * nm
+    k2m = [0.0] * nm
+    k3m = [0.0] * nm
+    k4m = [0.0] * nm
+
+    for i in range(n - 1):
+        dt = float(t[i + 1] - t[i])
+        n_sub = max(int(substeps), math.ceil(dt * max_rate))
+        h = dt / n_sub
+        h2, h6 = 0.5 * h, h / 6.0
+        time = float(t[i])
+        for _ in range(n_sub):
+            m0 = motor_torque(time)
+            mm = motor_torque(time + h2)
+            m1 = motor_torque(time + h)
+
+            k1_0 = w
+            k1_1 = (m0 - k * theta - damp * w - sum(m_state)) * inv_I
+            for j in range(nm):
+                k1m[j] = (b_vec[j] * w - m_state[j]) * inv_l[j]
+                m2[j] = m_state[j] + h2 * k1m[j]
+
+            th2, w2 = theta + h2 * k1_0, w + h2 * k1_1
+            k2_0 = w2
+            k2_1 = (mm - k * th2 - damp * w2 - sum(m2)) * inv_I
+            for j in range(nm):
+                k2m[j] = (b_vec[j] * w2 - m2[j]) * inv_l[j]
+                m3[j] = m_state[j] + h2 * k2m[j]
+
+            th3, w3 = theta + h2 * k2_0, w + h2 * k2_1
+            k3_0 = w3
+            k3_1 = (mm - k * th3 - damp * w3 - sum(m3)) * inv_I
+            for j in range(nm):
+                k3m[j] = (b_vec[j] * w3 - m3[j]) * inv_l[j]
+                m4[j] = m_state[j] + h * k3m[j]
+
+            th4, w4 = theta + h * k3_0, w + h * k3_1
+            k4_0 = w4
+            k4_1 = (m1 - k * th4 - damp * w4 - sum(m4)) * inv_I
+            for j in range(nm):
+                k4m[j] = (b_vec[j] * w4 - m4[j]) * inv_l[j]
+                m_state[j] += h6 * (k1m[j] + 2.0 * k2m[j] + 2.0 * k3m[j] + k4m[j])
+
+            theta += h6 * (k1_0 + 2.0 * k2_0 + 2.0 * k3_0 + k4_0)
+            w += h6 * (k1_1 + 2.0 * k2_1 + 2.0 * k3_1 + k4_1)
             time += h
-        angles.append(y[0])
-        speeds.append(y[1])
-    return np.array(angles), np.array(speeds)
+        angles[i + 1], speeds[i + 1] = theta, w
+    return angles, speeds
 
 
 def maxwell_roots(I, b, lam, b_solvent=0.0):
