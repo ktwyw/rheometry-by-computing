@@ -146,7 +146,11 @@ def test_mathjax_and_markdown_hygiene():
         ROOT / "docs" / "references.md",
     ]
     for doc in doc_files:
-        check_source(doc.relative_to(ROOT).as_posix(), doc.read_text(encoding="utf-8"))
+        text = doc.read_text(encoding="utf-8")
+        check_source(doc.relative_to(ROOT).as_posix(), text)
+        if doc.name == "README.md":
+            assert "($" not in text, "README.md: avoid '($' which breaks GitHub GFM inline math"
+            assert "$)" not in text, "README.md: avoid '$)' which breaks GitHub GFM inline math"
 
     for path in _all_notebooks():
         nb = nbformat.read(path, as_version=4)

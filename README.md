@@ -13,7 +13,7 @@
 
 <a href="docs/images/rotor_inertia_ringing.gif"><img src="docs/images/rotor_inertia_ringing.gif" width="820" alt="Controlled-stress rotor inertia creating a fake thixotropic loop on a 5 mPa s Newtonian oil that collapses under inertia correction, alongside viscoelastic creep ringing"></a>
 
-*Part IV in motion (Chapter 17): on a controlled-stress rheometer with inertia time $t_I = 1.57\ \mathrm{s}$, a stress ramp on a Newtonian $5\ \mathrm{mPa\cdot s}$ oil draws a wide fake thixotropic loop (left, crimson) that collapses flat onto the true Newtonian line once rotor acceleration $I\ddot\theta$ is subtracted (cobalt); on a viscoelastic gel, the same rotor inertia drives damped creep ringing whose frequency $\omega_\ast$ and decrement $\Delta$ recover $G'$ and $G''$ directly (right) (`scripts/make_animations.py`).*
+<p><em>Part IV in motion (Chapter 17): on a controlled-stress rheometer with inertia time t<sub>I</sub> = 1.57 s, a stress ramp on a Newtonian 5 mPa·s oil draws a wide fake thixotropic loop (left, crimson) that collapses flat onto the true Newtonian line once rotor acceleration I θ̈ is subtracted (cobalt); on a viscoelastic gel, the same rotor inertia drives damped creep ringing whose frequency ω<sub>*</sub> and decrement Δ recover G′ and G″ directly (right) (<code>scripts/make_animations.py</code>).</em></p>
 
 </div>
 
@@ -44,24 +44,24 @@ Complete (release `1.1.0`): all 18 chapter notebooks and 18 worked-solution note
 
 | Check | Model / Formula | Independent Reference | Agreement |
 |---|---|---|---|
-| Ch. 1: falling ball | Haberman–Sayre Eq. (1.12); exact Faddeeva start-up Eq. (1.21) | axisymmetric Stokes MFS; fixed Talbot Laplace inversion | $\le 0.02\%$ for $\lambda \le 0.3$ (cutoff $\lambda \le 0.5$); $1.5\times 10^{-8}$ start-up |
+| Ch. 1: falling ball | Haberman–Sayre Eq. (1.12); exact Faddeeva start-up Eq. (1.21) | axisymmetric Stokes MFS; fixed Talbot Laplace inversion | $\le 0.02\%$ for $\lambda \le 0.3$ (cutoff λ ≤ 0.5); $1.5\times 10^{-8}$ start-up |
 | Ch. 2: sliding plate & needle | Fourier start-up Eq. (2.6); long-cylinder drag Eq. (2.26) | image sum & FD; axisymmetric Stokes MFS for finite needles | $4\times 10^{-16}$ start-up; drag/length within $0.01\%$; end $+1.33\,d$ at $\kappa=0.12$ |
-| Ch. 3: concentric cylinders | Krieger–Elrod Eq. (3.13) & sum Eq. (3.12); flat-bottom bob | synthetic Ellis round trip; 2-D swirling FD vs Bessel series | sum within $0.4\%$ ($O(h^2)$); deep-cup end $0.21\,R_i$ at $\kappa=0.8$ |
+| Ch. 3: concentric cylinders | Krieger–Elrod Eq. (3.13) & sum Eq. (3.12); flat-bottom bob | synthetic Ellis round trip; 2-D swirling FD vs Bessel series | sum within $0.4\%$ (O(h²)); deep-cup end $0.21\,R_i$ at $\kappa=0.8$ |
 | Ch. 4: Couette limits | Taylor stability; eccentric lubrication; exact heating Eq. (4.16) | thermal convection limit $1707.76$; 2-D Stokes; tridiagonal Newton | $1707.76$ exact; narrow-gap $\mathrm{Ta}_c = 1695$; heating $1.4\times 10^{-6}$ |
-| Ch. 5: cone and plate | exact angle function Eq. (5.7); inertial secondary flow Eq. (5.12) | Gauss quadratures; finite-difference secondary-flow solver | $10^{-13}$ angle function; $5\times 10^{-6}$ ($O(h^2)$) inertial thrust $0.075\pi\rho\Omega^2 R^4$ |
-| Ch. 6: parallel disks | rim-stress slope Eq. (6.4) & $0.76\,\dot\gamma_R$; drowned rim | synthetic Ellis round trip; 2-D swirling FD with extrapolation | slope $0.08\%$ ($O(h^2)$); single point $1.2\%$; extra radius $0.44\,h$ |
+| Ch. 5: cone and plate | exact angle function Eq. (5.7); inertial secondary flow Eq. (5.12) | Gauss quadratures; finite-difference secondary-flow solver | $10^{-13}$ angle function; $5\times 10^{-6}$ (O(h²)) inertial thrust $0.075\pi\rho\Omega^2 R^4$ |
+| Ch. 6: parallel disks | rim-stress slope Eq. (6.4) & $0.76\,\dot\gamma_R$; drowned rim | synthetic Ellis round trip; 2-D swirling FD with extrapolation | slope $0.08\%$ (O(h²)); single point $1.2\%$; extra radius $0.44\,h$ |
 | Ch. 7: capillary | Weissenberg–Rabinowitsch; Bagley/Mooney; developed heating | closed-form Ellis melt; finite volumes & Graetz–Nahme marching | slope $0.09\%$; developed heating $2\times 10^{-5}$; realistic die $\sim\frac{1}{3}$ developed loss |
-| Ch. 8: slit rheometer | lost width $c(n)H$; exponential $p(\ell)$ & exit pressure | rectangular-duct series ($n=1$) & power-law FV; noisy synthetic profiles | FV $2\times 10^{-4}$ ($O(h^2)$); $c = 0.63, 1.00, 1.55$ ($n = 1, 0.5, 0.3$) |
+| Ch. 8: slit rheometer | lost width $c(n)H$; exponential $p(\ell)$ & exit pressure | rectangular-duct series (n = 1) & power-law FV; noisy synthetic profiles | FV $2\times 10^{-4}$ (O(h²)); $c = 0.63, 1.00, 1.55$ (n = 1, 0.5, 0.3) |
 | Ch. 9: annulus & squeeze | narrow-gap annulus; general squeeze inversion Eq. (9.14) | closed Newtonian & power-law annulus; RK4 synthetic Ellis run | annulus $0.08\%$ at $\kappa = 0.8$; squeeze flow curve within $0.02\%$ over 3 decades |
-| Ch. 10: six-instrument comparison | corrected reductions of Ch. 3–9 & accessible rate windows | forward models of all 6 geometries on one synthetic Ellis melt | collapse within $0.25\%$ (cone & plate $0.5\%$); Newtonian spreads $19\%$ |
-| Ch. 11: free surfaces & MI | tilted-trough $N_2$ with surface tension; jet & melt index | exact quadratic-forcing bulge; momentum quadrature; round trip | $1.5\times 10^{-5}$ ($O(h^2)$); contraction $\sqrt{3}/2 = 0.866$ |
-| Ch. 12: uniaxial filament | multi-slice defect filament; UCM stress growth | closed Newtonian slice solution; analytical UCM growth | $6\times 10^{-8}$ ($O(h^4)$); Newtonian break $\varepsilon_b = \ln(1/a)$; UCM arrests for $\mathrm{Wi} > 1/2$ |
-| Ch. 13: lubricated squeezing | plug-on-thin-films ($\Lambda/12$, $e^{-\varepsilon}$); UCM biaxial | creeping three-layer similarity flow; Stefan & free-sliding limits | excess force within $1.5\%$ ($1\%$ film); Stefan $(1 + 4L^2/3R^2)$ to 6 digits |
+| Ch. 10: six-instrument comparison | corrected reductions of Ch. 3–9 & accessible rate windows | forward models of all 6 geometries on one synthetic Ellis melt | collapse within $0.25\%$ (cone & plate 0.5%); Newtonian spreads $19\%$ |
+| Ch. 11: free surfaces & MI | tilted-trough $N_2$ with surface tension; jet & melt index | exact quadratic-forcing bulge; momentum quadrature; round trip | $1.5\times 10^{-5}$ (O(h²)); contraction $\sqrt{3}/2 = 0.866$ |
+| Ch. 12: uniaxial filament | multi-slice defect filament; UCM stress growth | closed Newtonian slice solution; analytical UCM growth | $6\times 10^{-8}$ (O(h⁴)); Newtonian break $\varepsilon_b = \ln(1/a)$; UCM arrests for $\mathrm{Wi} > 1/2$ |
+| Ch. 13: lubricated squeezing | plug-on-thin-films (Λ/12, exp(−ε)); UCM biaxial | creeping three-layer similarity flow; Stefan & free-sliding limits | excess force within $1.5\%$ (1% film); Stefan $1 + 4L^2/(3R^2)$ to 6 digits |
 | Ch. 14: extensional indexers | spun Newtonian/UCM fibres; Cogswell & Binding funnels | closed Newtonian fibre; Sampson orifice dissipation $3/2$; numerical min | dissipation $1.49999999$ vs $3/2$; funnels $+39\%$ / $+60\%$ above exact orifice |
 | Ch. 15: torque transducer | damped torsion bar; compliant Maxwell relaxation & growth | full ODE integration with inertia, solvent & $5\ \mathrm{ms}$ rise | $G/(1+\kappa)$ and $\lambda(1+\kappa)$ within $0.8\%$; torque integral $2\times 10^{-5}$ |
 | Ch. 16: normal force & gap | cone squeezing resistance $6\pi\eta R/\beta^3$; tilted-plate torque | Stefan's law; RK4 nonlinear gap; sparse 2-D Reynolds solver | resistance $10^{-7}$; tilt pressure $0.4\%$, torque $5\times 10^{-5}$ at $e = 0.1$ |
 | Ch. 17: rotor inertia | Newtonian loop & $I\ddot\theta$ cure; creep ringing moduli | closed step/ramp/ringing; coupled liquid-inertia diffusion PDE | ringing recovers $G' = 50.00\ \mathrm{Pa}$; liquid adds $I_f/3$ within $0.02\%$ |
-| Ch. 18: signals to $G', G''$ | $N$-cycle correlation; compliance/inertia cures; $G(t)\leftrightarrow G^\ast(\omega)$ | Monte Carlo noise; Ch. 15 & 17 time-domain runs; 4-mode Maxwell | phase scatter $s\sqrt{2/n}$ ($6\%$); corrected $G^\ast$ within $2\times 10^{-5}$; transform $7\times 10^{-5}$ |
+| Ch. 18: signals to $G', G''$ | $N$-cycle correlation; compliance/inertia cures; $G(t)\leftrightarrow G^\ast(\omega)$ | Monte Carlo noise; Ch. 15 & 17 time-domain runs; 4-mode Maxwell | phase scatter $s\sqrt{2/n}$ (6%); corrected $G^\ast$ within $2\times 10^{-5}$; transform $7\times 10^{-5}$ |
 
 Statements from Macosko (1994) that required sign, factor, or domain corrections are catalogued in [docs/errata_check.md](docs/errata_check.md).
 
@@ -71,38 +71,58 @@ Statements from Macosko (1994) that required sign, factor, or domain corrections
 <a href="docs/images/falling_ball_basset.gif"><img src="docs/images/falling_ball_basset.gif" width="820" alt="Falling steel sphere comparing added-mass start-up against exact Basset history force and growing vorticity diffusion halo"></a>
 </p>
 
-*Part I (Chapter 1): a $2\ \mathrm{mm}$ steel sphere released in viscous oil ($\eta = 50\ \mathrm{mPa\cdot s}$) lags far behind exponential added-mass start-up because diffusing vorticity (warm halo, left) drives an algebraic $t^{-1/2}$ Basset history force (`ref.basset_exact`), leaving an $+8.4\%$ early-read viscosity bias even at $t = 30\tau$ (right) (`scripts/make_animations.py`).*
+<p align="center"><em>Part I (Chapter 1): a 2 mm steel sphere released in viscous oil (η = 50 mPa·s) lags far behind exponential added-mass start-up because diffusing vorticity (warm halo, left) drives an algebraic t<sup>−1/2</sup> Basset history force (<code>ref.basset_exact</code>), leaving an +8.4% early-read viscosity bias even at t = 30τ (right) (<code>scripts/make_animations.py</code>).</em></p>
 
 <p align="center">
 <a href="docs/images/filament_necking_hardening.gif"><img src="docs/images/filament_necking_hardening.gif" width="820" alt="2D axisymmetric 1 percent defect filament stretching from Hencky strain 0 to 5.5 showing Newtonian pinch-off versus UCM Maxwell strain-hardening arrest"></a>
 </p>
 
-*Part III (Chapter 12): stretching a 41-slice filament with a $1\%$ central area deficit (`ex.simulate_slices`). A Newtonian thread necks to pinch-off at $\varepsilon_b = \ln(1/0.01) = 4.61$ (top left, crimson), whereas an upper-convected Maxwell thread above $\mathrm{Wi} = 1/2$ strain-hardens inside the thinner slice and arrests the defect (bottom left, cobalt) (`scripts/make_animations.py`).*
+<p align="center"><em>Part III (Chapter 12): stretching a 41-slice filament with a 1% central area deficit (<code>ex.simulate_slices</code>). A Newtonian thread necks to pinch-off at ε<sub>b</sub> = ln(1/0.01) = 4.61 (top left, crimson), whereas an upper-convected Maxwell thread above Wi = 1/2 strain-hardens inside the thinner slice and arrests the defect (bottom left, cobalt) (<code>scripts/make_animations.py</code>).</em></p>
 
 ## Gallery
 
 All gallery panels are extracted directly from the executed 180-DPI chapter notebooks (`scripts/make_gallery.py`, one representative figure per chapter; all 37 PNGs live in [`docs/images/`](docs/images)).
 
-| | |
-|---|---|
-| [<img src="docs/images/ch01_fig2.png" width="400" alt="Ch. 1 falling-ball start-up and ball-diameter error budget">](docs/images/ch01_fig2.png) | [<img src="docs/images/ch02_fig2.png" width="400" alt="Ch. 2 falling cylinder velocity profile and needle end correction">](docs/images/ch02_fig2.png) |
-| Ch. 1: falling-ball Basset start-up & error budget | Ch. 2: falling cylinder & needle end correction |
-| [<img src="docs/images/ch03_fig1.png" width="400" alt="Ch. 3 Couette bob shear-rate reductions on an Ellis liquid">](docs/images/ch03_fig1.png) | [<img src="docs/images/ch04_fig1.png" width="400" alt="Ch. 4 Taylor vortex critical threshold and eccentric Couette torques">](docs/images/ch04_fig1.png) |
-| Ch. 3: Couette wide-gap shear-rate reductions | Ch. 4: Taylor vortex onset & cylinder eccentricity |
-| [<img src="docs/images/ch05_fig2.png" width="400" alt="Ch. 5 cone-and-plate inertial thrust and gap-setting error">](docs/images/ch05_fig2.png) | [<img src="docs/images/ch06_fig1.png" width="400" alt="Ch. 6 parallel-disk rim reduction and two-gap wall slip">](docs/images/ch06_fig1.png) |
-| Ch. 5: cone-and-plate inertial $N_1$ & gap offset | Ch. 6: parallel-disk rim stress & wall slip |
-| [<img src="docs/images/ch07_fig2.png" width="400" alt="Ch. 7 capillary Bagley plot and Graetz-Nahme viscous heating">](docs/images/ch07_fig2.png) | [<img src="docs/images/ch08_fig2.png" width="400" alt="Ch. 8 slit pressure curvature and extrapolated exit pressure">](docs/images/ch08_fig2.png) |
-| Ch. 7: capillary Bagley plot & viscous heating | Ch. 8: slit pressure curvature & exit-pressure bias |
-| [<img src="docs/images/ch09_fig2.png" width="400" alt="Ch. 9 squeezing flow gap thinning and recovered Ellis flow curve">](docs/images/ch09_fig2.png) | [<img src="docs/images/ch10_fig1.png" width="400" alt="Ch. 10 Newtonian reduction biases across six shear geometries">](docs/images/ch10_fig1.png) |
-| Ch. 9: squeezing flow & flow-curve inversion | Ch. 10: six shear rheometers compared on one melt |
-| [<img src="docs/images/ch11_fig1.png" width="400" alt="Ch. 11 tilted trough bulge and N2 recovery with surface tension">](docs/images/ch11_fig1.png) | [<img src="docs/images/ch12_fig2.png" width="400" alt="Ch. 12 filament defect growth across Weissenberg numbers">](docs/images/ch12_fig2.png) |
-| Ch. 11: tilted-trough bulge & $N_2$ recovery | Ch. 12: filament necking & strain-hardening arrest |
-| [<img src="docs/images/ch13_fig2.png" width="400" alt="Ch. 13 lubricated squeezing creep and loss of lubrication">](docs/images/ch13_fig2.png) | [<img src="docs/images/ch14_fig2.png" width="400" alt="Ch. 14 converging-flow funnels and extensional viscosity recovery">](docs/images/ch14_fig2.png) |
-| Ch. 13: lubricated squeezing & film breakdown | Ch. 14: converging funnels & Cogswell/Binding index |
-| [<img src="docs/images/ch15_fig2.png" width="400" alt="Ch. 15 compliant torque transducer distorting Maxwell relaxation and growth">](docs/images/ch15_fig2.png) | [<img src="docs/images/ch16_fig1.png" width="400" alt="Ch. 16 normal-force response time across three cone angles">](docs/images/ch16_fig1.png) |
-| Ch. 15: torsion-bar compliance in relaxation & growth | Ch. 16: normal-force lag across cone angles |
-| [<img src="docs/images/ch17_fig2.png" width="400" alt="Ch. 17 inertia-corrected stress loop and viscoelastic creep ringing">](docs/images/ch17_fig2.png) | [<img src="docs/images/ch18_fig2.png" width="400" alt="Ch. 18 raw versus instrument-corrected dynamic moduli G' and G''">](docs/images/ch18_fig2.png) |
-| Ch. 17: rotor inertia cure & creep ringing | Ch. 18: raw vs corrected $G'$ and $G''$ on both instruments |
+<table align="center">
+<tbody>
+<tr>
+  <td align="center"><a href="docs/images/ch01_fig2.png"><img src="docs/images/ch01_fig2.png" width="400" alt="Ch. 1 falling-ball start-up and ball-diameter error budget"></a><br><sub>Ch. 1: falling-ball Basset start-up &amp; error budget</sub></td>
+  <td align="center"><a href="docs/images/ch02_fig2.png"><img src="docs/images/ch02_fig2.png" width="400" alt="Ch. 2 falling cylinder velocity profile and needle end correction"></a><br><sub>Ch. 2: falling cylinder &amp; needle end correction</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch03_fig1.png"><img src="docs/images/ch03_fig1.png" width="400" alt="Ch. 3 Couette bob shear-rate reductions on an Ellis liquid"></a><br><sub>Ch. 3: Couette wide-gap shear-rate reductions</sub></td>
+  <td align="center"><a href="docs/images/ch04_fig1.png"><img src="docs/images/ch04_fig1.png" width="400" alt="Ch. 4 Taylor vortex critical threshold and eccentric Couette torques"></a><br><sub>Ch. 4: Taylor vortex onset &amp; cylinder eccentricity</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch05_fig2.png"><img src="docs/images/ch05_fig2.png" width="400" alt="Ch. 5 cone-and-plate inertial thrust and gap-setting error"></a><br><sub>Ch. 5: cone-and-plate inertial <i>N</i><sub>1</sub> &amp; gap offset</sub></td>
+  <td align="center"><a href="docs/images/ch06_fig1.png"><img src="docs/images/ch06_fig1.png" width="400" alt="Ch. 6 parallel-disk rim reduction and two-gap wall slip"></a><br><sub>Ch. 6: parallel-disk rim stress &amp; wall slip</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch07_fig2.png"><img src="docs/images/ch07_fig2.png" width="400" alt="Ch. 7 capillary Bagley plot and Graetz-Nahme viscous heating"></a><br><sub>Ch. 7: capillary Bagley plot &amp; viscous heating</sub></td>
+  <td align="center"><a href="docs/images/ch08_fig2.png"><img src="docs/images/ch08_fig2.png" width="400" alt="Ch. 8 slit pressure curvature and extrapolated exit pressure"></a><br><sub>Ch. 8: slit pressure curvature &amp; exit-pressure bias</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch09_fig2.png"><img src="docs/images/ch09_fig2.png" width="400" alt="Ch. 9 squeezing flow gap thinning and recovered Ellis flow curve"></a><br><sub>Ch. 9: squeezing flow &amp; flow-curve inversion</sub></td>
+  <td align="center"><a href="docs/images/ch10_fig1.png"><img src="docs/images/ch10_fig1.png" width="400" alt="Ch. 10 Newtonian reduction biases across six shear geometries"></a><br><sub>Ch. 10: six shear rheometers compared on one melt</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch11_fig1.png"><img src="docs/images/ch11_fig1.png" width="400" alt="Ch. 11 tilted trough bulge and N2 recovery with surface tension"></a><br><sub>Ch. 11: tilted-trough bulge &amp; <i>N</i><sub>2</sub> recovery</sub></td>
+  <td align="center"><a href="docs/images/ch12_fig2.png"><img src="docs/images/ch12_fig2.png" width="400" alt="Ch. 12 filament defect growth across Weissenberg numbers"></a><br><sub>Ch. 12: filament necking &amp; strain-hardening arrest</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch13_fig2.png"><img src="docs/images/ch13_fig2.png" width="400" alt="Ch. 13 lubricated squeezing creep and loss of lubrication"></a><br><sub>Ch. 13: lubricated squeezing &amp; film breakdown</sub></td>
+  <td align="center"><a href="docs/images/ch14_fig2.png"><img src="docs/images/ch14_fig2.png" width="400" alt="Ch. 14 converging-flow funnels and extensional viscosity recovery"></a><br><sub>Ch. 14: converging funnels &amp; Cogswell/Binding index</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch15_fig2.png"><img src="docs/images/ch15_fig2.png" width="400" alt="Ch. 15 compliant torque transducer distorting Maxwell relaxation and growth"></a><br><sub>Ch. 15: torsion-bar compliance in relaxation &amp; growth</sub></td>
+  <td align="center"><a href="docs/images/ch16_fig1.png"><img src="docs/images/ch16_fig1.png" width="400" alt="Ch. 16 normal-force response time across three cone angles"></a><br><sub>Ch. 16: normal-force lag across cone angles</sub></td>
+</tr>
+<tr>
+  <td align="center"><a href="docs/images/ch17_fig2.png"><img src="docs/images/ch17_fig2.png" width="400" alt="Ch. 17 inertia-corrected stress loop and viscoelastic creep ringing"></a><br><sub>Ch. 17: rotor inertia cure &amp; creep ringing</sub></td>
+  <td align="center"><a href="docs/images/ch18_fig2.png"><img src="docs/images/ch18_fig2.png" width="400" alt="Ch. 18 raw versus instrument-corrected dynamic moduli G' and G''"></a><br><sub>Ch. 18: raw vs corrected <i>G</i>′ and <i>G</i>″ on both instruments</sub></td>
+</tr>
+</tbody>
+</table>
 
 ## Installation
 
@@ -168,7 +188,7 @@ print(f"eta = {eta:.4f} Pa s | rotor inertia time t_I = {t_I:.2f} s")
 | [15. The torque transducer](notebooks/part4_instrument/15_transducer.ipynb) | torsion-bar oscillator, ringing vs creep, compliance factor $\kappa = S/K$ | closed free response, full ODE integration with inertia & finite rise |
 | [16. Normal force & the gap](notebooks/part4_instrument/16_normal_force.ipynb) | cone squeezing resistance, thermal & runout drift, cone offset & plate tilt | Stefan's law, RK4 nonlinear gap, sparse 2-D Reynolds solver |
 | [17. Controlled stress: rotor inertia](notebooks/part4_instrument/17_rotor.ipynb) | rotor inertia time $t_I$, fake thixotropic loop & cure, creep ringing, liquid $I_f/3$ | closed responses vs RK4, modulus recovery, liquid-inertia diffusion PDE |
-| [18. From signals to $G'$ and $G''$](notebooks/part4_instrument/18_signals.ipynb) | $N$-cycle correlation, noise/harmonic rejection, instrument cures, $G(t)\leftrightarrow G^\ast$ | Monte Carlo noise, Ch. 15 & 17 time-domain runs, 4-mode Maxwell |
+| [18. From signals to G′ and G″](notebooks/part4_instrument/18_signals.ipynb) | $N$-cycle correlation, noise/harmonic rejection, instrument cures, $G(t)\leftrightarrow G^\ast$ | Monte Carlo noise, Ch. 15 & 17 time-domain runs, 4-mode Maxwell |
 
 Executed worked solutions (72 exercises): [01](solutions/part1_drag_flows/01_solutions.ipynb) · [02](solutions/part1_drag_flows/02_solutions.ipynb) · [03](solutions/part1_drag_flows/03_solutions.ipynb) · [04](solutions/part1_drag_flows/04_solutions.ipynb) · [05](solutions/part1_drag_flows/05_solutions.ipynb) · [06](solutions/part1_drag_flows/06_solutions.ipynb) · [07](solutions/part2_pressure_flows/07_solutions.ipynb) · [08](solutions/part2_pressure_flows/08_solutions.ipynb) · [09](solutions/part2_pressure_flows/09_solutions.ipynb) · [10](solutions/part2_pressure_flows/10_solutions.ipynb) · [11](solutions/part2_pressure_flows/11_solutions.ipynb) · [12](solutions/part3_extension/12_solutions.ipynb) · [13](solutions/part3_extension/13_solutions.ipynb) · [14](solutions/part3_extension/14_solutions.ipynb) · [15](solutions/part4_instrument/15_solutions.ipynb) · [16](solutions/part4_instrument/16_solutions.ipynb) · [17](solutions/part4_instrument/17_solutions.ipynb) · [18](solutions/part4_instrument/18_solutions.ipynb).
 
@@ -214,9 +234,9 @@ myst.yml              Jupyter Book 2 configuration
 
 ## Scope and limitations
 
-- **Part I (Drag flows):** Steady Newtonian and GNF/Ellis liquids in ideal geometries with single-effect corrections ($\lambda \le 0.5$, $\mathrm{Re} \le 1$, creeping end/edge solvers, isothermal or one-adiabatic plane-shear heating); elastic instabilities, rod climbing, and edge fracture are not modelled.
+- **Part I (Drag flows):** Steady Newtonian and GNF/Ellis liquids in ideal geometries with single-effect corrections (λ ≤ 0.5, Re ≤ 1, creeping end/edge solvers, isothermal or one-adiabatic plane-shear heating); elastic instabilities, rod climbing, and edge fracture are not modelled.
 - **Part II (Pressure & free surfaces):** Fully developed incompressible flows with exponential pressure/temperature viscosity laws, narrow-gap annulus & lubrication squeezing, and small-bulge troughs; melt fracture, compressibility, and direct hole-pressure CFD are outside scope.
-- **Part III (Extension):** Uniform or thin-filament kinematics with Newtonian and single-mode UCM liquids (unbounded strain hardening above $\mathrm{Wi} = 1/2$), creeping two-layer lubricated squeezing, and power-law converging funnels; air drag, non-isothermal cooling, and finite-extensibility constitutive laws are left to the *Computational Rheology* trilogy.
+- **Part III (Extension):** Uniform or thin-filament kinematics with Newtonian and single-mode UCM liquids (unbounded strain hardening above Wi = 1/2), creeping two-layer lubricated squeezing, and power-law converging funnels; air drag, non-isothermal cooling, and finite-extensibility constitutive laws are left to the *Computational Rheology* trilogy.
 - **Part IV (Instrument & signals):** Linear passive torsion bars, small-gap axial squeezing, frictionless controlled-stress rotors, and white-noise sinusoidal signals on discrete Maxwell spectra; active force-rebalance servo loops, nonlinear LAOS harmonics, and spectrum regularization are outside scope (see Trilogy Volumes I–III).
 
 ## Roadmap

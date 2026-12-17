@@ -21,6 +21,8 @@ project:
     content: CC-BY-4.0
     code: MIT
   github: https://github.com/ktwyw/rheometry-by-computing
+  numbering:
+    equation: false
   exclude:
     - README.md
     - CHANGELOG.md
