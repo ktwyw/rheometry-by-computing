@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rheometrics"
+version = "1.0.0"
+description = "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Yanwei Wang", email = "yanwei.wang@nu.edu.kz" }]
+dependencies = ["numpy>=1.24"]
+
+[project.urls]
+Homepage = "https://ktwyw.github.io/rheometry-by-computing/"
+Repository = "https://github.com/ktwyw/rheometry-by-computing"
+
+[project.optional-dependencies]
+book = ["scipy>=1.10", "matplotlib>=3.7", "jupyter-book>=2", "nbformat", "nbclient", "ipykernel"]
+test = ["pytest>=7", "scipy>=1.10", "matplotlib>=3.7"]
+
+[tool.setuptools]
+packages = ["rheometrics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

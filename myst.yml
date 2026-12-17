@@ -1,0 +1,66 @@
+# Jupyter Book 2 (mystmd) configuration
+version: 1
+project:
+  title: "Rheometry by Computing"
+  description: What a rheometer really measures, and how far the textbook formulas can be trusted, in executed notebooks in which every correction is checked against an independent solution.
+  keywords: [rheometry, rheology, viscometry, normal stresses, extensional rheometry, learning by computing]
+  authors:
+    - name: Yanwei Wang
+      orcid: 0000-0002-8488-9833
+  license:
+    content: CC-BY-4.0
+    code: MIT
+  github: ktwyw/rheometry-by-computing
+  toc:
+    - file: docs/intro.md
+    - title: "Part I. Drag flows"
+      children:
+        - file: notebooks/part1_drag_flows/01_falling_ball.ipynb
+        - file: notebooks/part1_drag_flows/02_sliding_plate_falling_cylinder.ipynb
+        - file: notebooks/part1_drag_flows/03_concentric_cylinders.ipynb
+        - file: notebooks/part1_drag_flows/04_couette_limits.ipynb
+        - file: notebooks/part1_drag_flows/05_cone_and_plate.ipynb
+        - file: notebooks/part1_drag_flows/06_parallel_disks.ipynb
+        - file: solutions/part1_drag_flows/01_solutions.ipynb
+        - file: solutions/part1_drag_flows/02_solutions.ipynb
+        - file: solutions/part1_drag_flows/03_solutions.ipynb
+        - file: solutions/part1_drag_flows/04_solutions.ipynb
+        - file: solutions/part1_drag_flows/05_solutions.ipynb
+        - file: solutions/part1_drag_flows/06_solutions.ipynb
+    - title: "Part II. Pressure-driven and free-surface flows"
+      children:
+        - file: notebooks/part2_pressure_flows/07_capillary.ipynb
+        - file: notebooks/part2_pressure_flows/08_slit.ipynb
+        - file: notebooks/part2_pressure_flows/09_annular_squeeze.ipynb
+        - file: notebooks/part2_pressure_flows/10_comparison.ipynb
+        - file: notebooks/part2_pressure_flows/11_free_surfaces.ipynb
+        - file: solutions/part2_pressure_flows/07_solutions.ipynb
+        - file: solutions/part2_pressure_flows/08_solutions.ipynb
+        - file: solutions/part2_pressure_flows/09_solutions.ipynb
+        - file: solutions/part2_pressure_flows/10_solutions.ipynb
+        - file: solutions/part2_pressure_flows/11_solutions.ipynb
+    - title: "Part III. Extensional flows"
+      children:
+        - file: notebooks/part3_extension/12_filament.ipynb
+        - file: notebooks/part3_extension/13_biaxial.ipynb
+        - file: notebooks/part3_extension/14_indexers.ipynb
+        - file: solutions/part3_extension/12_solutions.ipynb
+        - file: solutions/part3_extension/13_solutions.ipynb
+        - file: solutions/part3_extension/14_solutions.ipynb
+    - title: "Part IV. The instrument"
+      children:
+        - file: notebooks/part4_instrument/15_transducer.ipynb
+        - file: notebooks/part4_instrument/16_normal_force.ipynb
+        - file: notebooks/part4_instrument/17_rotor.ipynb
+        - file: notebooks/part4_instrument/18_signals.ipynb
+        - file: solutions/part4_instrument/15_solutions.ipynb
+        - file: solutions/part4_instrument/16_solutions.ipynb
+        - file: solutions/part4_instrument/17_solutions.ipynb
+        - file: solutions/part4_instrument/18_solutions.ipynb
+    - file: docs/notation.md
+    - file: docs/errata_check.md
+    - file: docs/references.md
+site:
+  template: book-theme
+  options:
+    logo_text: Rheometry by Computing

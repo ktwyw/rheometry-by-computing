@@ -1,0 +1,172 @@
+"""Sliding plates: simple shear, its start-up and its limit in oscillation.
+
+A liquid of viscosity ``eta`` and density ``rho`` fills the gap ``h`` between two parallel
+plates.  The plate at ``y = 0`` moves in its own plane, the plate at ``y = h`` is fixed.
+Times are made dimensionless with the diffusion time of momentum across the gap,
+``T = nu t / h^2`` with ``nu = eta / rho``; frequencies with ``Omega = omega h^2 / nu``.
+Stresses are given relative to the ideal value ``eta V / h`` of homogeneous simple shear.
+
+NumPy only.  Functions refuse inputs outside their range.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+#: Below this dimensionless time the image (error-function) form of the series is used.
+T_SWITCH = 0.1
+
+
+def diffusion_time(h, eta, rho):
+    """Diffusion time of momentum across the gap, ``rho h^2 / eta`` (s)."""
+    if h <= 0 or eta <= 0 or rho <= 0:
+        raise ValueError("h, eta and rho must be positive")
+    return rho * h * h / eta
+
+
+def startup_velocity(y, T, n_terms=200):
+    """Velocity ``u / V`` at ``y / h`` (0 = moving plate, 1 = fixed plate) at time ``T > 0``.
+
+    Fourier series of the start-up problem: the plate at ``y = 0`` is set in motion with
+    speed ``V`` at ``T = 0`` in a liquid at rest.
+    """
+    y = np.asarray(y, dtype=float)
+    if np.any(y < 0) or np.any(y > 1):
+        raise ValueError("y / h must lie in [0, 1]")
+    if T <= 0:
+        raise ValueError("T must be positive")
+    n = np.arange(1, n_terms + 1)
+    terms = np.sin(np.pi * np.outer(y, n)) * np.exp(-(n * np.pi) ** 2 * T) / n
+    return 1.0 - y - (2.0 / np.pi) * terms.sum(axis=1)
+
+
+def startup_stress(T, plate="fixed", form="auto"):
+    """Shear stress on a plate during start-up, relative to its steady value ``eta V / h``.
+
+    ``plate`` is ``"fixed"`` (the stress rises from zero) or ``"moving"`` (it falls from
+    infinity).  Two forms of the same solution are available: the Fourier series
+    (``form="modes"``), which converges fast at long times, and the sum over images
+    (``form="images"``), which converges fast at short times; ``"auto"`` picks by ``T``.
+    """
+    T = np.asarray(T, dtype=float)
+    if np.any(T <= 0):
+        raise ValueError("T must be positive")
+    if plate not in ("fixed", "moving"):
+        raise ValueError("plate must be 'fixed' or 'moving'")
+    if form not in ("auto", "modes", "images"):
+        raise ValueError("form must be 'auto', 'modes' or 'images'")
+    Tm = np.atleast_1d(T)[..., None]
+    n = np.arange(1, 400)
+    sign = (-1.0) ** n if plate == "fixed" else 1.0
+    modes = 1.0 + 2.0 * (sign * np.exp(-np.minimum((n * np.pi) ** 2 * Tm, 700.0))).sum(-1)
+    m = np.arange(0, 60)
+    if plate == "fixed":
+        images = 2.0 / np.sqrt(np.pi * Tm[..., 0]) * np.exp(-(2 * m + 1) ** 2 / (4.0 * Tm)).sum(-1)
+    else:
+        images = (1.0 + 2.0 * np.exp(-(m + 1) ** 2 / Tm).sum(-1)) / np.sqrt(np.pi * Tm[..., 0])
+    if form == "modes":
+        out = modes
+    elif form == "images":
+        out = images
+    else:
+        out = np.where(Tm[..., 0] < T_SWITCH, images, modes)
+    return out.reshape(T.shape) if T.ndim else float(out[0])
+
+
+def startup_time(tolerance, plate="fixed"):
+    """Dimensionless time after which the plate stress stays within ``tolerance`` of steady."""
+    if not 0.0 < tolerance < 0.5:
+        raise ValueError("tolerance must lie in (0, 0.5)")
+    lo, hi = 1e-4, 10.0
+    for _ in range(200):
+        mid = math.sqrt(lo * hi)
+        if abs(startup_stress(mid, plate) - 1.0) > tolerance:
+            lo = mid
+        else:
+            hi = mid
+    return math.sqrt(lo * hi)
+
+
+def oscillation_factor(Omega, plate="fixed"):
+    """Complex ratio of the plate stress to the ideal stress ``eta V / h`` in oscillation.
+
+    The moving plate has velocity ``V exp(i omega t)``; ``Omega = omega rho h^2 / eta``.
+    With ``k h = sqrt(i Omega)`` the ratio is ``k h / sinh(k h)`` on the fixed plate and
+    ``k h / tanh(k h)`` on the moving plate.  Both tend to 1 for ``Omega -> 0`` (gap loading).
+    """
+    Omega = np.asarray(Omega, dtype=float)
+    if np.any(Omega < 0):
+        raise ValueError("Omega must not be negative")
+    if plate not in ("fixed", "moving"):
+        raise ValueError("plate must be 'fixed' or 'moving'")
+    kh = np.sqrt(1j * np.maximum(Omega, 1e-300))
+    with np.errstate(over="ignore", invalid="ignore"):
+        if plate == "fixed":
+            out = 2.0 * kh * np.exp(-kh) / (1.0 - np.exp(-2.0 * kh))
+        else:
+            out = kh * (1.0 + np.exp(-2.0 * kh)) / (1.0 - np.exp(-2.0 * kh))
+    return np.where(Omega < 1e-12, 1.0 + 0.0j, out)
+
+
+def apparent_moduli(omega, h, eta, rho, plate="fixed"):
+    """Apparent ``(G', G'')`` of a Newtonian liquid when the gap is assumed to be in simple shear.
+
+    The true values are ``G' = 0`` and ``G'' = eta omega``.
+    """
+    factor = oscillation_factor(omega * rho * h * h / eta, plate)
+    G = 1j * omega * eta * factor
+    return G.real, G.imag
+
+
+def simulate(plate_velocity, T_end, n_y=100, n_t=1000, theta=0.5):
+    """Finite-difference solution of ``du/dT = d2u/dy2`` between the plates.
+
+    ``plate_velocity(T)`` is the velocity of the plate at ``y = 0``; the plate at ``y = 1``
+    is fixed and the liquid starts from rest.  Central differences in ``y`` on ``n_y``
+    intervals; the theta scheme in time (``theta = 1`` backward Euler, ``0.5`` Crank-Nicolson).
+    Returns ``(T, stress_moving, stress_fixed)`` with the stresses in units of ``eta V / h``,
+    from one-sided second-order differences at the plates.
+    """
+    if n_y < 4 or n_t < 1:
+        raise ValueError("n_y >= 4 and n_t >= 1 are needed")
+    if not 0.5 <= theta <= 1.0:
+        raise ValueError("theta must lie in [0.5, 1]")
+    dy, dt = 1.0 / n_y, T_end / n_t
+    r = dt / dy**2
+    m = n_y - 1                                   # interior points
+    # tridiagonal matrix (I - theta r L), factorised once (Thomas algorithm)
+    diag = np.full(m, 1.0 + 2.0 * theta * r)
+    off = -theta * r
+    c_prime = np.zeros(m)
+    denom = np.zeros(m)
+    denom[0] = diag[0]
+    for i in range(1, m):
+        c_prime[i - 1] = off / denom[i - 1]
+        denom[i] = diag[i] - off * c_prime[i - 1]
+    u = np.zeros(n_y + 1)
+    T = dt * np.arange(n_t + 1)
+    s_mov, s_fix = np.zeros(n_t + 1), np.zeros(n_t + 1)
+    u[0] = plate_velocity(0.0)
+
+    def stresses(u):
+        return (-(-3 * u[0] + 4 * u[1] - u[2]) / (2 * dy), -(3 * u[-1] - 4 * u[-2] + u[-3]) / (2 * dy))
+
+    s_mov[0], s_fix[0] = stresses(u)
+    for k in range(n_t):
+        u_new0 = plate_velocity(T[k + 1])
+        lap = u[:-2] - 2.0 * u[1:-1] + u[2:]
+        rhs = u[1:-1] + (1.0 - theta) * r * lap
+        rhs[0] += theta * r * u_new0
+        d = np.empty(m)
+        d[0] = rhs[0] / denom[0]
+        for i in range(1, m):
+            d[i] = (rhs[i] - off * d[i - 1]) / denom[i]
+        x = np.empty(m)
+        x[-1] = d[-1]
+        for i in range(m - 2, -1, -1):
+            x[i] = d[i] - c_prime[i] * x[i + 1]
+        u[0], u[1:-1], u[-1] = u_new0, x, 0.0
+        s_mov[k + 1], s_fix[k + 1] = stresses(u)
+    return T, s_mov, s_fix

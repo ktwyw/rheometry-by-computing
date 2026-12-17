@@ -1,0 +1,256 @@
+"""The slit rheometer: pressure measured along the flow.
+
+A liquid flows at the volume rate ``Q`` through a channel of thickness ``H``, width ``W``
+and length ``L``.  Pressure transducers on the wide wall give the pressure gradient inside
+the developed flow, so that no end correction is needed.  The side walls, the curvature of
+the pressure profile and the pressure at the exit are the questions of this module.
+
+NumPy only.  SI units.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+#: Fraction of the apparent wall shear rate at which the true viscosity equals the apparent one.
+SINGLE_POINT_FRACTION = 0.79
+#: Width lost to the two side walls, in units of the thickness, for power-law liquids of
+#: index ``n`` (wide channels); from ``reference.duct_power_law_numerical``, n = 1 exact.
+LOST_WIDTH_N = (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0)
+LOST_WIDTH_C = (1.549, 1.195, 0.996, 0.869, 0.781, 0.717, 0.6302)
+
+
+def wall_stress(gradient, H):
+    """Stress on the wide wall far from the side walls, ``H (-dp/dx) / 2``."""
+    if H <= 0:
+        raise ValueError("H must be positive")
+    return 0.5 * H * np.asarray(gradient, dtype=float)
+
+
+def wall_stress_perimeter(gradient, H, W):
+    """Wall stress averaged over the whole perimeter, ``H (-dp/dx) / (2 (1 + H/W))``."""
+    if H <= 0 or W <= 0:
+        raise ValueError("H and W must be positive")
+    return 0.5 * H * np.asarray(gradient, dtype=float) / (1.0 + H / W)
+
+
+def apparent_rate(Q, W, H):
+    """Apparent (Newtonian) wall shear rate ``6 Q / (W H^2)``."""
+    if H <= 0 or W <= 0:
+        raise ValueError("H and W must be positive")
+    return 6.0 * np.asarray(Q, dtype=float) / (W * H**2)
+
+
+def wall_rate(rate_a, slope):
+    """True wall shear rate ``rate_a (2 + slope) / 3`` with ``slope = d ln rate_a / d ln tau_w``."""
+    return np.asarray(rate_a, dtype=float) * (2.0 + np.asarray(slope, dtype=float)) / 3.0
+
+
+def power_law_factor(n):
+    """Ratio of the true to the apparent wall shear rate of a power-law liquid, ``(2n + 1)/(3n)``."""
+    n = np.asarray(n, dtype=float)
+    if np.any(n <= 0):
+        raise ValueError("n must be positive")
+    return (2.0 * n + 1.0) / (3.0 * n)
+
+
+def crossover_fraction(n):
+    """Fraction of the apparent rate at which the apparent viscosity of a power-law liquid is its true one."""
+    n = np.asarray(n, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        x = (3.0 * n / (2.0 * n + 1.0)) ** (n / (1.0 - n))
+    return np.where(np.isclose(n, 1.0), math.exp(-1.0 / 3.0), x)
+
+
+def single_point_error(n, fraction=SINGLE_POINT_FRACTION):
+    """Relative error of the single-point viscosity for a power-law liquid of index ``n``."""
+    n = np.asarray(n, dtype=float)
+    return power_law_factor(n) ** n * fraction ** (1.0 - n) - 1.0
+
+
+def log_slope(tau_w, rate_a):
+    """``d ln rate_a / d ln tau_w`` by second-order differences."""
+    tau_w, rate_a = np.asarray(tau_w, dtype=float), np.asarray(rate_a, dtype=float)
+    if tau_w.size < 3 or np.any(np.diff(tau_w) <= 0) or np.any(rate_a <= 0):
+        raise ValueError("at least three points with increasing stress and positive rate are needed")
+    return np.gradient(np.log(rate_a), np.log(tau_w), edge_order=2)
+
+
+def viscosity_from_data(tau_w, rate_a, method="derivative"):
+    """Shear rate and viscosity from wall stress and apparent rate of a slit.
+
+    ``"apparent"``, ``"derivative"`` (slope correction) or ``"single_point"`` (factor 0.79).
+    """
+    tau_w, rate_a = np.asarray(tau_w, dtype=float), np.asarray(rate_a, dtype=float)
+    if method == "apparent":
+        return rate_a, tau_w / rate_a
+    if method == "single_point":
+        return SINGLE_POINT_FRACTION * rate_a, tau_w / rate_a
+    if method == "derivative":
+        rate = wall_rate(rate_a, log_slope(tau_w, rate_a))
+        return rate, tau_w / rate
+    raise ValueError("method must be 'apparent', 'derivative' or 'single_point'")
+
+
+def apparent_rate_of_stress(tau_w, rate_of_stress, n_quad=64):
+    """Apparent wall shear rate of a slit, ``(3 / tau_w^2) int_0^tau_w tau rate(tau) d tau``."""
+    tau_w = np.atleast_1d(np.asarray(tau_w, dtype=float))
+    x, w = np.polynomial.legendre.leggauss(n_quad)
+    x, w = 0.5 * (x + 1.0), 0.5 * w
+    return 3.0 * (x * rate_of_stress(tau_w[:, None] * x[None, :]) * w).sum(axis=1)
+
+
+def ellis_apparent_rate(tau_w, eta0, tau_half, alpha):
+    """Apparent wall shear rate of an Ellis liquid in a slit, in closed form."""
+    tau_w = np.asarray(tau_w, dtype=float)
+    return tau_w / eta0 * (1.0 + 3.0 / (alpha + 2.0) * (tau_w / tau_half) ** (alpha - 1.0))
+
+
+def ellis_wall_stress(rate_a, eta0, tau_half, alpha):
+    """Wall stress of an Ellis liquid in a slit at the apparent rate ``rate_a``, by bisection."""
+    rate_a = np.atleast_1d(np.asarray(rate_a, dtype=float))
+    lo = np.zeros_like(rate_a)
+    hi = eta0 * rate_a
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        low = ellis_apparent_rate(mid, eta0, tau_half, alpha) < rate_a
+        lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
+    return 0.5 * (lo + hi)
+
+
+# ---------------------------------------------------------------------------------------
+# Side walls
+# ---------------------------------------------------------------------------------------
+def newtonian_flow_factor(aspect, terms=200):
+    """Flow rate of a Newtonian liquid in a rectangular duct over that of a slit of the same width.
+
+    ``1 - (192 / (pi^5 a)) sum_{k odd} tanh(k pi a / 2) / k^5`` with ``a = W/H``.
+    """
+    a = np.atleast_1d(np.asarray(aspect, dtype=float))
+    if np.any(a <= 0):
+        raise ValueError("aspect must be positive")
+    k = np.arange(1, 2 * terms, 2, dtype=float)
+    series = (np.tanh(k[None, :] * math.pi * a[:, None] / 2.0) / k[None, :] ** 5).sum(axis=1)
+    out = 1.0 - 192.0 / (math.pi**5 * a) * series
+    return out if np.ndim(aspect) else float(out[0])
+
+
+def newtonian_wall_stress_profile(z_over_H, aspect, terms=200):
+    """Stress on the wide wall of a rectangular duct over ``H (-dp/dx) / 2``, Newtonian liquid.
+
+    ``z`` is measured from the centre of the width; the side walls are at ``z = +- W/2``.
+    """
+    z = np.atleast_1d(np.asarray(z_over_H, dtype=float))
+    k = np.arange(1, 2 * terms, 2, dtype=float)
+    arg = k[None, :] * math.pi
+    # cosh(k pi z) / cosh(k pi a / 2), written with exponentials to avoid overflow
+    ratio = (np.exp(arg * (np.abs(z[:, None]) - aspect / 2.0)) + np.exp(-arg * (np.abs(z[:, None]) + aspect / 2.0))) \
+        / (1.0 + np.exp(-arg * aspect))
+    return 1.0 - 8.0 / math.pi**2 * (ratio / k[None, :] ** 2).sum(axis=1)
+
+
+def lost_width(n):
+    """Width lost to the two side walls, in units of ``H``, for a power-law liquid (0.3 <= n <= 1)."""
+    n = np.asarray(n, dtype=float)
+    if np.any(n < LOST_WIDTH_N[0]) or np.any(n > LOST_WIDTH_N[-1]):
+        raise ValueError("lost_width is tabulated for 0.3 <= n <= 1")
+    return np.interp(n, LOST_WIDTH_N, LOST_WIDTH_C)
+
+
+def flow_factor(aspect, n=1.0):
+    """Flow rate over that of a slit without side walls, ``1 - c(n) H / W``, for ``W/H >= 4``."""
+    aspect = np.asarray(aspect, dtype=float)
+    if np.any(aspect < 4.0):
+        raise ValueError("the lost-width rule is for W/H of 4 or more")
+    return 1.0 - lost_width(n) / aspect
+
+
+# ---------------------------------------------------------------------------------------
+# Pressure profile, exit pressure and hole pressure
+# ---------------------------------------------------------------------------------------
+def pressure_profile(distance, gradient0, b=0.0, p_exit=0.0):
+    """Pressure at the ``distance`` upstream of the exit when the viscosity grows as ``exp(b p)``.
+
+    ``gradient0`` is the pressure gradient at zero pressure and ``p_exit`` the pressure at
+    the exit plane: ``p = -ln(exp(-b p_exit) - b gradient0 distance) / b``.
+    """
+    distance = np.asarray(distance, dtype=float)
+    if b == 0:
+        return p_exit + gradient0 * distance
+    arg = math.exp(-b * p_exit) - b * gradient0 * distance
+    if np.any(arg <= 0):
+        raise ValueError("the flow rate cannot be reached over this distance")
+    return -np.log(arg) / b
+
+
+def profile_fit(distance, p, order=2):
+    """Polynomial fit of a pressure profile against the distance from the exit.
+
+    Returns ``(p_exit, gradient_at_exit, b_estimate)``; the estimate of the pressure
+    coefficient, ``2 c2 / c1^2``, needs ``order >= 2`` and is ``nan`` otherwise.
+    """
+    distance, p = np.asarray(distance, dtype=float), np.asarray(p, dtype=float)
+    if distance.size < order + 1:
+        raise ValueError("more transducers are needed for this order")
+    scale = distance.max()
+    c = np.polyfit(distance / scale, p, order)
+    c0, c1 = c[-1], c[-2] / scale
+    b_est = 2.0 * (c[-3] / scale**2) / c1**2 if order >= 2 else float("nan")
+    return c0, c1, b_est
+
+
+def exit_pressure_from_n1(tau_w, n1_of_stress, n_quad=64):
+    """Exit pressure of a slit, ``(1 / tau_w) int_0^tau_w N1(tau) d tau``."""
+    tau_w = np.atleast_1d(np.asarray(tau_w, dtype=float))
+    x, w = np.polynomial.legendre.leggauss(n_quad)
+    x, w = 0.5 * (x + 1.0), 0.5 * w
+    return (n1_of_stress(tau_w[:, None] * x[None, :]) * w).sum(axis=1)
+
+
+def n1_from_exit_pressure(tau_w, p_exit):
+    """First normal stress difference ``p_ex (1 + d ln p_ex / d ln tau_w)`` from exit pressures."""
+    tau_w, p_exit = np.asarray(tau_w, dtype=float), np.asarray(p_exit, dtype=float)
+    return p_exit * (1.0 + np.gradient(np.log(p_exit), np.log(tau_w), edge_order=2))
+
+
+def hole_pressure_from_n1(tau_w, n_of_stress, slot="transverse", n_quad=64):
+    """Hole pressure of a slot from the Higashitani-Pritchard relations.
+
+    ``"transverse"``: ``(1/2) int_0^tau_w N1 / tau d tau``;  ``"parallel"``: ``- int_0^tau_w N2 / tau d tau``.
+    ``n_of_stress`` is ``N1(tau)`` or ``N2(tau)`` accordingly.
+    """
+    tau_w = np.atleast_1d(np.asarray(tau_w, dtype=float))
+    x, w = np.polynomial.legendre.leggauss(n_quad)
+    x, w = 0.5 * (x + 1.0), 0.5 * w
+    integral = (n_of_stress(tau_w[:, None] * x[None, :]) / x[None, :] * w).sum(axis=1)
+    if slot == "transverse":
+        return 0.5 * integral
+    if slot == "parallel":
+        return -integral
+    raise ValueError("slot must be 'transverse' or 'parallel'")
+
+
+def normal_stress_from_hole_pressure(tau_w, p_hole, slot="transverse"):
+    """``N1 = 2 p_h d ln p_h / d ln tau_w`` (transverse slot) or ``N2 = -p_h d ln p_h / d ln tau_w`` (parallel)."""
+    tau_w, p_hole = np.asarray(tau_w, dtype=float), np.asarray(p_hole, dtype=float)
+    slope = np.gradient(np.log(np.abs(p_hole)), np.log(tau_w), edge_order=2)
+    if slot == "transverse":
+        return 2.0 * slope * p_hole
+    if slot == "parallel":
+        return -slope * p_hole
+    raise ValueError("slot must be 'transverse' or 'parallel'")
+
+
+# ---------------------------------------------------------------------------------------
+# Viscous heating
+# ---------------------------------------------------------------------------------------
+def nahme_number(eta, rate_a, H, beta, k):
+    """Nahme number of the slit, ``beta eta rate_a^2 H^2 / (4 k)``."""
+    return beta * eta * np.asarray(rate_a, dtype=float) ** 2 * H**2 / (4.0 * k)
+
+
+def heating_stress_ratio_first_order(Na):
+    """Wall stress over its isothermal value in thermally developed flow, to first order: ``1 - Na/21``."""
+    return 1.0 - np.asarray(Na, dtype=float) / 21.0

@@ -1,0 +1,47 @@
+cff-version: 1.2.0
+message: "If you use this material, please cite it as below."
+type: software
+title: "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
+version: 1.0.0
+date-released: 2026-12-17
+authors:
+  - family-names: Wang
+    given-names: Yanwei
+    orcid: "https://orcid.org/0000-0002-8488-9833"
+    email: yanwei.wang@nu.edu.kz
+repository-code: "https://github.com/ktwyw/rheometry-by-computing"
+url: "https://ktwyw.github.io/rheometry-by-computing/"
+license:
+  - MIT
+  - CC-BY-4.0
+keywords:
+  - rheometry
+  - rheology
+  - viscometry
+  - normal stresses
+  - extensional rheometry
+  - learning by computing
+  - education
+abstract: >-
+  An open book of executed Jupyter notebooks, with a small Python package, on
+  the measurement of rheological properties: drag flows (falling ball, sliding
+  plate, concentric cylinders, cone and plate, parallel disks), pressure-driven
+  and free-surface flows (capillary, slit, annulus, squeezing flow, tilted
+  channel, extrudate swell), extensional methods (filament stretching,
+  lubricated squeezing, fibre spinning, contraction flows, opposed nozzles) and
+  the instrument itself (torque transducer, normal force and gap, rotor
+  inertia, signal analysis of oscillatory tests). Every working equation and
+  correction is derived, computed and checked against an independent solution.
+references:
+  - type: book
+    title: "Rheology: Principles, Measurements, and Applications"
+    authors:
+      - family-names: Macosko
+        given-names: Christopher W.
+    publisher:
+      name: Wiley-VCH
+      city: New York
+    year: 1994
+    isbn: "978-0-471-18575-8"
+    url: "https://macosko.cems.umn.edu/macosko-textbooks"
+    notes: "The textbook on which this project is primarily based."

@@ -1,0 +1,123 @@
+"""Falling cylinder (falling needle) viscometer: a long cylinder on the axis of a tube.
+
+A cylinder of diameter ``d`` falls with speed ``V`` along the axis of a tube of diameter
+``D``; ``kappa = d / D``.  In a tube that is closed at the bottom the displaced liquid
+flows back through the annulus, which adds a pressure gradient; in a tube with open ends
+(or a cylinder pulled through a liquid that can escape) there is none.  The formulas are
+for a cylinder so long that the flow near its ends does not matter.
+
+NumPy only.  SI units.
+"""
+
+from __future__ import annotations
+
+
+import numpy as np
+
+from .falling_ball import G
+
+
+def _kappa(kappa):
+    k = np.asarray(kappa, dtype=float)
+    if np.any(k <= 0.0) or np.any(k >= 1.0):
+        raise ValueError("kappa = d / D must lie in (0, 1)")
+    return k
+
+
+def pressure_number(kappa):
+    """Dimensionless back-flow pressure gradient ``Pi = -(dp/dz) R^2 / (4 eta V)`` (closed tube)."""
+    k = _kappa(kappa)
+    return 1.0 / ((1.0 + k**2) * np.log(1.0 / k) - (1.0 - k**2))
+
+
+def drag_coefficient(kappa, closed=True):
+    """Drag per unit length of the cylinder divided by ``2 pi eta V``.
+
+    Closed tube: ``(1 + kappa^2) / ((1 + kappa^2) ln(1/kappa) - (1 - kappa^2))``.
+    Open tube:   ``1 / ln(1/kappa)``.
+    """
+    k = _kappa(kappa)
+    if closed:
+        return (1.0 + k**2) * pressure_number(k)
+    return 1.0 / np.log(1.0 / k)
+
+
+def velocity_profile(x, kappa, closed=True):
+    """Liquid velocity ``u / V`` (upward positive) at ``x = r / R`` in the annulus.
+
+    The cylinder surface ``x = kappa`` moves with ``-1`` and the tube wall ``x = 1`` is at rest.
+    """
+    k = float(_kappa(kappa))
+    x = np.asarray(x, dtype=float)
+    if np.any(x < k - 1e-12) or np.any(x > 1.0 + 1e-12):
+        raise ValueError("x = r / R must lie in [kappa, 1]")
+    a = float(drag_coefficient(k, closed))
+    Pi = float(pressure_number(k)) if closed else 0.0
+    return Pi * (1.0 - x**2) + a * np.log(x)
+
+
+def _end_factor(d, length, end_correction):
+    """Ratio of the speed of a needle with hemispherical ends to that of the infinitely long one.
+
+    The weight is that of the volume ``pi d^2 (L - d/3) / 4`` and the drag that of the length
+    ``L + end_correction * d``.
+    """
+    if length is None:
+        if end_correction:
+            raise ValueError("an end correction needs the length of the needle")
+        return 1.0
+    if length < d:
+        raise ValueError("the needle cannot be shorter than its diameter")
+    return (length - d / 3.0) / (length + end_correction * d)
+
+
+def fall_velocity(d, D, rho_s, rho_f, eta, closed=True, g=G, length=None, end_correction=0.0):
+    """Terminal speed of the cylinder (m/s).
+
+    Without ``length`` the cylinder is infinitely long.  With ``length`` it is a needle with
+    hemispherical ends, and ``end_correction`` is the extra length ``Delta L / d`` that the
+    ends add to the drag (from :func:`rheometrics.reference.needle_end_correction`).
+    """
+    if eta <= 0 or rho_s <= rho_f:
+        raise ValueError("eta must be positive and the cylinder denser than the liquid")
+    long = (rho_s - rho_f) * g * d**2 / (8.0 * eta * float(drag_coefficient(d / D, closed)))
+    return long * _end_factor(d, length, end_correction)
+
+
+def viscosity_from_fall(d, D, rho_s, rho_f, V, closed=True, g=G, length=None, end_correction=0.0):
+    """Viscosity from the measured terminal speed of the cylinder (Pa s); see :func:`fall_velocity`."""
+    if V <= 0 or rho_s <= rho_f:
+        raise ValueError("V must be positive and the cylinder denser than the liquid")
+    long = (rho_s - rho_f) * g * d**2 / (8.0 * V * float(drag_coefficient(d / D, closed)))
+    return long * _end_factor(d, length, end_correction)
+
+
+def wall_shear_stress(d, D, rho_s, rho_f, closed=True, g=G):
+    """Shear stress on the cylinder surface (Pa); it does not depend on the viscosity.
+
+    Open tube: the whole net weight is carried by shear, ``(rho_s - rho_f) g d / 4``.
+    Closed tube: part is carried by the pressure difference between the ends, which
+    leaves the fraction ``(1 - kappa^2) / (1 + kappa^2)``.
+    """
+    k = float(_kappa(d / D))
+    tau = (rho_s - rho_f) * g * d / 4.0
+    return tau * (1.0 - k**2) / (1.0 + k**2) if closed else tau
+
+
+def wall_shear_rate(d, D, V, closed=True):
+    """Shear rate of a Newtonian liquid at the cylinder surface (1/s)."""
+    k = float(_kappa(d / D))
+    a = float(drag_coefficient(k, closed))
+    Pi = float(pressure_number(k)) if closed else 0.0
+    return (V / (0.5 * D)) * (a / k - 2.0 * Pi * k)
+
+
+def reynolds(d, V, rho_f, eta):
+    """Reynolds number on the cylinder diameter."""
+    return rho_f * V * d / eta
+
+
+__all__ = [
+    "pressure_number", "drag_coefficient", "velocity_profile", "fall_velocity",
+    "viscosity_from_fall", "wall_shear_stress", "wall_shear_rate", "reynolds",
+]

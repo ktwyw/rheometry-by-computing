@@ -1,0 +1,162 @@
+"""Concentric cylinders beyond the ideal flow: inertia, eccentricity and viscous heating.
+
+Closed-form results for a Newtonian liquid between a rotating bob (radius ``R_i``, angular
+velocity ``Omega``) and a cup at rest (radius ``R_o``), ``kappa = R_i / R_o``.  The numerical
+solutions used to check them, and the stability calculation for Taylor vortices, are in
+:mod:`rheometrics.reference`.
+
+NumPy only.  SI units.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+#: Critical value of ``Omega^2 R_i d^3 / nu^2`` for the onset of Taylor vortices in the
+#: limit of a narrow gap with the cup at rest (computed in ``reference.taylor_critical``).
+TAYLOR_NARROW_GAP = 1695.0
+
+
+def _kappa(kappa):
+    k = np.asarray(kappa, dtype=float)
+    if np.any(k <= 0.0) or np.any(k >= 1.0):
+        raise ValueError("kappa = R_i / R_o must lie in (0, 1)")
+    return k
+
+
+def centrifugal_pressure(kappa):
+    """Pressure on the cup minus pressure on the bob, in units of ``rho Omega^2 R_o^2``.
+
+    Exact for circular Couette flow of a Newtonian liquid:
+    ``kappa^2 [(1 - kappa^4) + 4 kappa^2 ln(kappa)] / (2 (1 - kappa^2)^2)``.
+    """
+    k = _kappa(kappa)
+    return k**2 * ((1.0 - k**4) + 4.0 * k**2 * np.log(k)) / (2.0 * (1.0 - k**2) ** 2)
+
+
+def centrifugal_pressure_narrow(kappa):
+    """The same for a linear velocity profile across a narrow gap: ``kappa^2 (1 - kappa) / 3``
+    divided by the mean radius ratio ``(1 + kappa) / 2``."""
+    k = _kappa(kappa)
+    return k**2 * (1.0 - k) / 3.0 / (0.5 * (1.0 + k))
+
+
+def taylor_number(Omega, R_i, R_o, eta, rho):
+    """``Ta = rho^2 Omega^2 (R_o - R_i)^3 R_i / eta^2``."""
+    return (rho * Omega / eta) ** 2 * (R_o - R_i) ** 3 * R_i
+
+
+def reynolds_number(Omega, R_i, R_o, eta, rho):
+    """``Re = rho Omega R_i (R_o - R_i) / eta``."""
+    return rho * Omega * R_i * (R_o - R_i) / eta
+
+
+def eccentric_torque_lubrication(eps, on="rotor"):
+    """Torque of eccentric cylinders relative to the concentric value, narrow-gap (lubrication) limit.
+
+    ``eps`` is the offset of the axes divided by the mean gap.  On the rotating cylinder the
+    torque rises, ``2 (1 + 2 eps^2) / ((2 + eps^2) sqrt(1 - eps^2))``; on the cylinder at rest
+    it falls, ``2 sqrt(1 - eps^2) / (2 + eps^2)``.  The two differ by the moment of the side
+    force about the other axis.
+    """
+    e = np.asarray(eps, dtype=float)
+    if np.any(e < 0.0) or np.any(e >= 1.0):
+        raise ValueError("eps must lie in [0, 1)")
+    if on == "rotor":
+        return 2.0 * (1.0 + 2.0 * e * e) / ((2.0 + e * e) * np.sqrt(1.0 - e * e))
+    if on == "stator":
+        return 2.0 * np.sqrt(1.0 - e * e) / (2.0 + e * e)
+    raise ValueError("on must be 'rotor' or 'stator'")
+
+
+def nahme_number(V, eta0, beta, k_thermal, h=None, n=1.0, m0=None):
+    """Nahme (Nahme-Griffith) number ``Na = beta eta0 V^2 / k`` of shear between two walls.
+
+    ``beta`` is the temperature coefficient of the viscosity, ``eta = eta0 exp(-beta (T - T0))``.
+    For a power-law liquid pass ``n``, the consistency ``m0`` and the gap ``h``:
+    ``Na = beta m0 V^(n+1) / (k h^(n-1))``.
+    """
+    if n == 1.0:
+        return beta * eta0 * V * V / k_thermal
+    if m0 is None or h is None:
+        raise ValueError("a power-law liquid needs m0 and h")
+    return beta * m0 * V ** (n + 1.0) / (k_thermal * h ** (n - 1.0))
+
+
+def _heating_parameter(Na, n, factor):
+    """Solve ``factor * Na = 4 n c tanh(c/2) (sinh c / c)^n`` for ``c`` by bisection."""
+    target = factor * Na
+    f = lambda c: 4.0 * n * c * math.tanh(0.5 * c) * (math.sinh(c) / c) ** n - target
+    lo, hi = 1e-12, 1.0
+    while f(hi) < 0.0:
+        hi *= 2.0
+        if hi > 600.0:
+            raise ValueError("Na is too large")
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if f(mid) < 0.0:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def heating_stress_ratio(Na, n=1.0, walls="isothermal"):
+    """Shear stress with viscous heating divided by the isothermal stress, at a given wall speed.
+
+    Plane shear of a liquid whose viscosity falls exponentially with temperature, in the
+    steady state.  ``walls="isothermal"``: both walls at ``T0``.  ``walls="one_adiabatic"``:
+    one wall insulated, which is the isothermal problem with twice the gap and twice the
+    speed.  The result is exact: ``(c / sinh c)^n`` with ``c`` from
+    ``Na = 4 n c tanh(c/2) (sinh c / c)^n`` (isothermal walls).  To first order it is
+    ``1 - Na / 12`` (or ``1 - Na / 3``), for any ``n``.
+    """
+    factor = {"isothermal": 1.0, "one_adiabatic": 4.0}.get(walls)
+    if factor is None:
+        raise ValueError("walls must be 'isothermal' or 'one_adiabatic'")
+    Na_arr = np.atleast_1d(np.asarray(Na, dtype=float))
+    if np.any(Na_arr < 0):
+        raise ValueError("Na must not be negative")
+    out = np.ones_like(Na_arr)
+    for i, value in enumerate(Na_arr):
+        if value > 0:
+            c = _heating_parameter(value, n, factor)
+            out[i] = (c / math.sinh(c)) ** n
+    return out if np.ndim(Na) else float(out[0])
+
+
+def heating_temperature_rise(Na, n=1.0, walls="isothermal"):
+    """Largest temperature rise times ``beta``: ``2 n ln cosh(c/2)`` with ``c`` as in
+    :func:`heating_stress_ratio`.  For a Newtonian liquid this is ``ln(1 + Na / 8)``
+    (isothermal walls) or ``ln(1 + Na / 2)`` (one wall insulated)."""
+    factor = {"isothermal": 1.0, "one_adiabatic": 4.0}.get(walls)
+    if factor is None:
+        raise ValueError("walls must be 'isothermal' or 'one_adiabatic'")
+    Na_arr = np.atleast_1d(np.asarray(Na, dtype=float))
+    out = np.zeros_like(Na_arr)
+    for i, value in enumerate(Na_arr):
+        if value > 0:
+            out[i] = 2.0 * n * math.log(math.cosh(0.5 * _heating_parameter(value, n, factor)))
+    return out if np.ndim(Na) else float(out[0])
+
+
+def heating_torque_ratio(Na_rim, geometry="cone", n=1.0, walls="isothermal", n_quad=48):
+    """Torque with viscous heating relative to the isothermal torque, cone and plate or parallel disks.
+
+    The local stress ratio of :func:`heating_stress_ratio` is integrated over the radius
+    with the local Nahme number: ``Na_rim x^2`` in the cone and plate (``x = r / R``), where
+    the isothermal stress is uniform, and ``Na_rim x^(n+1)`` between parallel disks, where it
+    grows as ``x^n``.  To first order the loss is ``Na_rim / 20`` for the cone and
+    ``(3 + n) Na_rim / (12 (4 + 2 n))`` for the disks (``Na_rim / 18`` for ``n = 1``).
+    """
+    x, w = np.polynomial.legendre.leggauss(n_quad)
+    x, w = 0.5 * (x + 1.0), 0.5 * w
+    if geometry == "cone":
+        local, weight = Na_rim * x**2, 3.0 * x**2
+    elif geometry == "disks":
+        local, weight = Na_rim * x ** (n + 1.0), (3.0 + n) * x ** (2.0 + n)
+    else:
+        raise ValueError("geometry must be 'cone' or 'disks'")
+    return float(np.sum(w * weight * heating_stress_ratio(local, n=n, walls=walls)))
