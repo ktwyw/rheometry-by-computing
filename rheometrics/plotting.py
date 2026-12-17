@@ -181,6 +181,16 @@ def slope_triangle(
     color: str = "#555555",
 ) -> None:
     """Draw a compact power-law slope triangle on log-log axes anchored at ``(x0, y0)``."""
+    if not (
+        np.isfinite(x0)
+        and x0 > 0.0
+        and np.isfinite(y0)
+        and y0 > 0.0
+        and np.isfinite(slope)
+        and np.isfinite(width_decades)
+        and width_decades > 0.0
+    ):
+        raise ValueError("x0, y0, width_decades must be positive finite numbers and slope finite")
     x1 = x0 * (10.0 ** width_decades)
     y1 = y0 * (10.0 ** (slope * width_decades))
     tx = float(np.sqrt(x0 * x1))
@@ -220,7 +230,9 @@ def slope_triangle(
 
 def figure(nrows: int = 1, ncols: int = 1, width: float = 6.6, height: float = 2.8, **kw):
     """Return ``(fig, axes)`` in the book's standard publication size (at most 2 panels per row)."""
-    if ncols > 2:
-        raise ValueError("never more than two panels in a row")
+    if isinstance(nrows, bool) or not isinstance(nrows, int) or nrows < 1:
+        raise ValueError("nrows must be an integer >= 1")
+    if isinstance(ncols, bool) or not isinstance(ncols, int) or ncols not in (1, 2):
+        raise ValueError("ncols must be 1 or 2 (never more than two panels in a row)")
     figsize = kw.pop("figsize", (width, height))
     return plt.subplots(nrows, ncols, figsize=figsize, **kw)

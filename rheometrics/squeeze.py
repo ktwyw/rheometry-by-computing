@@ -26,8 +26,17 @@ def stefan_thickness(t, H0, f, R, eta):
     t_arr = np.asarray(t, dtype=float)
     if np.any(~np.isfinite(t_arr)) or np.any(t_arr < 0.0):
         raise ValueError("t must be finite and non-negative")
-    if not (H0 > 0 and f >= 0 and R > 0 and eta > 0):
-        raise ValueError("H0, R, eta must be positive and f non-negative")
+    if not (
+        math.isfinite(H0)
+        and H0 > 0
+        and math.isfinite(f)
+        and f >= 0
+        and math.isfinite(R)
+        and R > 0
+        and math.isfinite(eta)
+        and eta > 0
+    ):
+        raise ValueError("H0, R, eta must be positive finite numbers and f non-negative finite")
     return H0 / np.sqrt(1.0 + 4.0 * f * H0**2 * t_arr / (3.0 * math.pi * R**4 * eta))
 
 
@@ -53,11 +62,28 @@ def power_law_thickness(t, H0, f, R, m, n):
     t_arr = np.asarray(t, dtype=float)
     if np.any(~np.isfinite(t_arr)) or np.any(t_arr < 0.0):
         raise ValueError("t must be finite and non-negative")
-    if not (H0 > 0 and f >= 0 and R > 0 and m > 0 and n > 0):
-        raise ValueError("H0, R, m, n must be positive and f non-negative")
-    A = (f * (n + 3.0) / (2.0 * math.pi * m * R ** (n + 3.0))) ** (1.0 / n) * n / (2.0 * n + 1.0)
+    if not (
+        math.isfinite(H0)
+        and H0 > 0
+        and math.isfinite(f)
+        and f >= 0
+        and math.isfinite(R)
+        and R > 0
+        and math.isfinite(m)
+        and m > 0
+        and math.isfinite(n)
+        and n > 0
+    ):
+        raise ValueError("H0, R, m, n must be positive finite numbers and f non-negative finite")
+    if f == 0.0:
+        return float(H0) if np.ndim(t) == 0 else np.full_like(t_arr, float(H0), dtype=float)
     p = 1.0 + 1.0 / n
-    return (H0 ** (-p) + p * A * t_arr) ** (-1.0 / p)
+    log_A = (math.log(f * (n + 3.0) / (2.0 * math.pi * m)) - (n + 3.0) * math.log(R)) / n + math.log(n / (2.0 * n + 1.0))
+    pos = t_arr > 0.0
+    safe_t = np.where(pos, t_arr, 1.0)
+    log_term = math.log(p) + log_A + p * math.log(H0) + np.log(safe_t)
+    out = np.where(pos, H0 * np.exp(-np.logaddexp(0.0, log_term) / p), float(H0))
+    return float(out) if np.ndim(t) == 0 else out
 
 
 def edge_apparent_rate(R, H, closing_rate):
@@ -111,7 +137,8 @@ def force_function(g, stress_of_apparent_rate, n_quad=64):
     g = np.atleast_1d(np.asarray(g, dtype=float))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
-    return (x[None, :] ** 2 * stress_of_apparent_rate(g[:, None] * x[None, :]) * w[None, :]).sum(axis=1)
+    out = (x[None, :] ** 2 * stress_of_apparent_rate(g.ravel()[:, None] * x[None, :]) * w[None, :]).sum(axis=1)
+    return out.reshape(g.shape)
 
 
 def simulate_constant_force(f, R, H0, t, stress_of_apparent_rate, g_range=(1e-8, 1e8), n_table=801):
@@ -178,6 +205,7 @@ def flow_curve_from_squeeze(f, R, H, closing_rate):
         or rate.ndim != 1
         or H.size != rate.size
         or H.size < 3
+        or (f_arr.ndim != 0 and f_arr.shape != H.shape)
         or np.any(~np.isfinite(H))
         or np.any(~np.isfinite(rate))
         or np.any(~np.isfinite(f_arr))
@@ -185,7 +213,7 @@ def flow_curve_from_squeeze(f, R, H, closing_rate):
         or np.any(rate <= 0.0)
         or np.any(f_arr <= 0.0)
     ):
-        raise ValueError("at least three finite positive points for H, closing_rate and f are needed")
+        raise ValueError("at least three finite positive points for H, closing_rate and matching f are needed")
     g = edge_apparent_rate(R, H, rate)
     phi = f_arr * H / (2.0 * math.pi * R**3)
     order = np.argsort(g)
@@ -200,6 +228,7 @@ def flow_curve_from_squeeze(f, R, H, closing_rate):
 def power_law_index_from_squeeze(H, closing_rate):
     """Power-law index from a constant-force run: ``1/n = d ln(-dH/dt) / d ln H - 2``."""
     H_arr, rate_arr = np.asarray(H, dtype=float), np.asarray(closing_rate, dtype=float)
+    diffs = np.diff(H_arr)
     if (
         H_arr.ndim != 1
         or rate_arr.ndim != 1
@@ -209,9 +238,9 @@ def power_law_index_from_squeeze(H, closing_rate):
         or np.any(~np.isfinite(rate_arr))
         or np.any(H_arr <= 0.0)
         or np.any(rate_arr <= 0.0)
-        or np.any(np.diff(H_arr) == 0.0)
+        or not (np.all(diffs > 0.0) or np.all(diffs < 0.0))
     ):
-        raise ValueError("at least three finite positive points with distinct H are needed")
+        raise ValueError("at least three finite positive points with strictly monotone H are needed")
     slope = np.gradient(np.log(rate_arr), np.log(H_arr), edge_order=2)
     if np.any(slope == 2.0):
         raise ValueError("d ln(-dH/dt) / d ln H equals 2: power-law index is undefined")

@@ -11,6 +11,8 @@ NumPy only.  SI units.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from .falling_ball import G
@@ -62,7 +64,17 @@ def velocity_profile(x, kappa, closed=True):
     if np.any(~np.isfinite(x)) or np.any(x < k - 1e-12) or np.any(x > 1.0 + 1e-12):
         raise ValueError("x = r / R must lie in [kappa, 1]")
     a = float(drag_coefficient(k, closed))
-    Pi = float(pressure_number(k)) if closed else 0.0
+    if not closed:
+        return a * np.log(x)
+    Pi = float(pressure_number(k))
+    if k > 0.99:
+        # Exact cancellation-free identity for (1 - x^2) + (1 + k^2) ln(x) as k -> 1
+        eps = 1.0 - k
+        y = 1.0 - x
+        m = np.arange(16, dtype=float)
+        tail = np.sum(y[..., None] ** (m + 3.0) / (m + 3.0), axis=-1)
+        numer = y * (x - k) * (2.0 - eps) - 0.5 * eps**2 * y**2 - (1.0 + k**2) * tail
+        return Pi * numer
     return Pi * (1.0 - x**2) + a * np.log(x)
 
 
@@ -76,10 +88,10 @@ def _end_factor(d, length, end_correction):
         if end_correction:
             raise ValueError("an end correction needs the length of the needle")
         return 1.0
-    if length < d:
+    if not (math.isfinite(length) and math.isfinite(end_correction)) or length < d:
         raise ValueError("the needle cannot be shorter than its diameter")
     denom = length + end_correction * d
-    if denom <= 0.0:
+    if not (math.isfinite(denom) and denom > 0.0):
         raise ValueError("length + end_correction * d must be positive")
     return (length - d / 3.0) / denom
 
@@ -91,16 +103,40 @@ def fall_velocity(d, D, rho_s, rho_f, eta, closed=True, g=G, length=None, end_co
     hemispherical ends, and ``end_correction`` is the extra length ``Delta L / d`` that the
     ends add to the drag (from :func:`rheometrics.reference.needle_end_correction`).
     """
-    if d <= 0.0 or D <= 0.0 or eta <= 0.0 or rho_s <= rho_f:
-        raise ValueError("d, D, eta must be positive and the cylinder denser than the liquid")
+    if not (
+        math.isfinite(d)
+        and d > 0.0
+        and math.isfinite(D)
+        and D > 0.0
+        and math.isfinite(eta)
+        and eta > 0.0
+        and math.isfinite(rho_s)
+        and math.isfinite(rho_f)
+        and rho_s > rho_f
+        and math.isfinite(g)
+        and g > 0.0
+    ):
+        raise ValueError("d, D, eta, g must be positive finite numbers and the cylinder denser than the liquid")
     long = (rho_s - rho_f) * g * d**2 / (8.0 * eta * float(drag_coefficient(d / D, closed)))
     return long * _end_factor(d, length, end_correction)
 
 
 def viscosity_from_fall(d, D, rho_s, rho_f, V, closed=True, g=G, length=None, end_correction=0.0):
     """Viscosity from the measured terminal speed of the cylinder (Pa s); see :func:`fall_velocity`."""
-    if d <= 0.0 or D <= 0.0 or V <= 0.0 or rho_s <= rho_f:
-        raise ValueError("d, D, V must be positive and the cylinder denser than the liquid")
+    if not (
+        math.isfinite(d)
+        and d > 0.0
+        and math.isfinite(D)
+        and D > 0.0
+        and math.isfinite(V)
+        and V > 0.0
+        and math.isfinite(rho_s)
+        and math.isfinite(rho_f)
+        and rho_s > rho_f
+        and math.isfinite(g)
+        and g > 0.0
+    ):
+        raise ValueError("d, D, V, g must be positive finite numbers and the cylinder denser than the liquid")
     long = (rho_s - rho_f) * g * d**2 / (8.0 * V * float(drag_coefficient(d / D, closed)))
     return long * _end_factor(d, length, end_correction)
 

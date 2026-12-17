@@ -40,8 +40,23 @@ def startup_velocity(y, T, n_terms=200):
     T_val = float(T)
     if not math.isfinite(T_val) or T_val <= 0.0:
         raise ValueError("T must be positive and finite")
+    if T_val < T_SWITCH:
+        # Image (complementary error function) series avoids Gibbs ringing at small T
+        inv_2sqrtT = 0.5 / math.sqrt(T_val)
+        flat = y_arr.ravel()
+        out_flat = np.empty_like(flat)
+        for idx, yv in enumerate(flat):
+            total = 0.0
+            for m in range(25):
+                term = math.erfc((2.0 * m + yv) * inv_2sqrtT) - math.erfc((2.0 * m + 2.0 - yv) * inv_2sqrtT)
+                total += term
+                if abs(term) <= 1e-17:
+                    break
+            out_flat[idx] = total
+        out = out_flat.reshape(y_arr.shape)
+        return float(out) if y_arr.ndim == 0 else out
     n = np.arange(1, n_terms + 1, dtype=float)
-    terms = np.sin(np.pi * y_arr[..., None] * n) * np.exp(-np.minimum((n * np.pi) ** 2 * T_val, 700.0)) / n
+    terms = np.sin(np.pi * y_arr[..., None] * n) * np.exp(-((n * np.pi) ** 2) * T_val) / n
     out = 1.0 - y_arr - (2.0 / np.pi) * terms.sum(axis=-1)
     return float(out) if y_arr.ndim == 0 else out
 
@@ -67,13 +82,13 @@ def startup_stress(T, plate="fixed", form="auto"):
     def _modes(tv):
         n = np.arange(1, 400, dtype=float)
         sign = (-1.0) ** n if plate == "fixed" else 1.0
-        return 1.0 + 2.0 * (sign * np.exp(-np.minimum((n * np.pi) ** 2 * tv[:, None], 700.0))).sum(-1)
+        return 1.0 + 2.0 * (sign * np.exp(-((n * np.pi) ** 2) * tv[:, None])).sum(-1)
 
     def _images(tv):
         m = np.arange(0, 60, dtype=float)
         if plate == "fixed":
-            return 2.0 / np.sqrt(np.pi * tv) * np.exp(-np.minimum((2.0 * m + 1.0) ** 2 / (4.0 * tv[:, None]), 700.0)).sum(-1)
-        return (1.0 + 2.0 * np.exp(-np.minimum((m + 1.0) ** 2 / tv[:, None], 700.0)).sum(-1)) / np.sqrt(np.pi * tv)
+            return 2.0 / np.sqrt(np.pi * tv) * np.exp(-((2.0 * m + 1.0) ** 2) / (4.0 * tv[:, None])).sum(-1)
+        return (1.0 + 2.0 * np.exp(-((m + 1.0) ** 2) / tv[:, None]).sum(-1)) / np.sqrt(np.pi * tv)
 
     if form == "modes":
         out = _modes(T_flat)
@@ -100,11 +115,13 @@ def startup_time(tolerance, plate="fixed"):
     def _dev(tv: float) -> float:
         if tv < T_SWITCH:
             return abs(startup_stress(tv, plate, form="images") - 1.0)
-        return abs(float(2.0 * np.sum(sign * np.exp(-np.minimum((n * np.pi) ** 2 * tv, 700.0)))))
+        return abs(float(2.0 * np.sum(sign * np.exp(-((n * np.pi) ** 2) * tv))))
 
     lo, hi = 1e-4, 10.0
     while _dev(hi) > tolerance:
         hi *= 2.0
+        if hi > 1e6:
+            raise ValueError("tolerance is below floating-point resolution")
     for _ in range(200):
         mid = math.sqrt(lo * hi)
         if _dev(mid) > tolerance:

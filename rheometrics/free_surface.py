@@ -41,11 +41,11 @@ def trough_forcing(x, R, tau_w, n2_of_stress, n_quad=64):
     if not (math.isfinite(R) and R > 0.0):
         raise ValueError("R must be positive and finite")
     x = np.atleast_1d(np.abs(np.asarray(x, dtype=float)))
-    tau = tau_w * x / R
+    tau = tau_w * x.ravel() / R
     u, w = np.polynomial.legendre.leggauss(n_quad)
     u, w = 0.5 * (u + 1.0), 0.5 * w
     integral = (n2_of_stress(tau[:, None] * u[None, :]) / u[None, :] * w[None, :]).sum(axis=1)
-    return n2_of_stress(tau) + integral
+    return (n2_of_stress(tau) + integral).reshape(x.shape)
 
 
 def trough_bulge(x, R, tau_w, n2_of_stress, rho, tilt, g=G):
@@ -101,18 +101,32 @@ def trough_bulge_quadratic_exact(x, R, b, a, gamma):
 
     ``h = (C - b x^2) / a - 2 b gamma / a^2 + A cosh(x / l)``, ``l = sqrt(gamma / a)``.
     """
-    if not (math.isfinite(R) and R > 0.0 and math.isfinite(a) and a > 0.0 and math.isfinite(gamma) and gamma >= 0.0):
-        raise ValueError("R and a must be positive and gamma non-negative")
+    if not (math.isfinite(R) and R > 0.0 and math.isfinite(a) and a > 0.0 and math.isfinite(gamma) and gamma >= 0.0 and math.isfinite(b)):
+        raise ValueError("R and a must be positive, gamma non-negative and b finite")
     x = np.asarray(x, dtype=float)
+    if np.any(~np.isfinite(x)):
+        raise ValueError("x must be finite")
     if gamma == 0.0:
         return (b / a) * (R**2 / 3.0 - x**2)
     ell = math.sqrt(gamma / a)
     u = R / ell
-    # Scaled unknown A_tilde = A cosh(R/ell) eliminates cosh(R/ell) overflow for small gamma
-    if u < 1e-3:
-        denom = u**2 / 3.0 - 2.0 * u**4 / 15.0 + 17.0 * u**6 / 315.0
-    else:
-        denom = 1.0 - math.tanh(u) / u
+    if u < 0.5:
+        # Exact cancellation-free power series (leading m=1 terms cancel identically)
+        s = x / R
+        u2 = u * u
+        denom = 0.0
+        numer = np.zeros_like(s, dtype=float)
+        u_pow = 1.0
+        for m in range(1, 16):
+            f2m = float(math.factorial(2 * m))
+            c_den = (2.0 * m) / (f2m * (2.0 * m + 1.0))
+            denom += c_den * u_pow
+            if m >= 2:
+                numer = numer + ((1.0 - s * s) * c_den - (2.0 / 3.0) * (1.0 - s ** (2 * m)) / f2m) * u_pow
+            u_pow *= u2
+        out = (b * R**2 / a) * numer / denom
+        return float(out) if x.ndim == 0 else out
+    denom = 1.0 - math.tanh(u) / u
     amp_tilde = 2.0 * b * R**2 / (3.0 * a * denom)
     ax = np.abs(x)
     ratio = (np.exp((ax - R) / ell) + np.exp(-(ax + R) / ell)) / (1.0 + math.exp(-2.0 * u))
@@ -224,7 +238,7 @@ def melt_index_flow_rate(mass, apparent_rate_of_stress, end_correction=None, g=G
                 lo = mid
             else:
                 hi = mid
-            if hi - lo <= 1e-15 * max(hi, 1.0):
+            if hi - lo <= 1e-15 * max(hi, 1e-300):
                 break
     tau_w = hi if end_correction is None else 0.5 * (lo + hi)
     rate = float(np.ravel(apparent_rate_of_stress(np.array([tau_w])))[0])

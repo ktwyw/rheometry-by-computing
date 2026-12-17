@@ -168,7 +168,7 @@ def wall_factor_numerical(lam, wall="tube", n_sphere=40, refine=1.0, length=3.0,
         raise ValueError("wall must be 'tube' or 'sphere'")
     Rc, Zc = np.concatenate((rho_c, rho_cw)), np.concatenate((z_c, z_cw))
     Rs, Zs = np.concatenate((rho_s, rho_sw)), np.concatenate((z_s, z_sw))
-    A = _ring_matrix(Rc, Zc, Rs, Zs, n_phi)
+    A = _ring_matrix_chunked(Rc, Zc, Rs, Zs, n_phi)
     rhs = np.zeros(2 * Rc.size)
     rhs[Rc.size:Rc.size + rho_c.size] = 1.0     # u_z = U = 1 on the sphere
     x = np.linalg.lstsq(A, rhs, rcond=1e-13)[0]
@@ -424,9 +424,14 @@ def lid_bottom_torque_exact(height, terms=200):
     """
     from scipy.special import jn_zeros
 
+    if not (math.isfinite(float(height)) and height > 0.0):
+        raise ValueError("height must be positive and finite")
     j = jn_zeros(1, terms)
-    x = np.minimum(j * height, 700.0)
-    return 4.0 * math.pi * float(np.sum(1.0 / (j * np.sinh(x))))
+    x = j * float(height)
+    active = x <= 700.0
+    if not np.any(active):
+        return 0.0
+    return 4.0 * math.pi * float(np.sum(1.0 / (j[active] * np.sinh(x[active]))))
 
 
 # ----------------------------------------------------------------------------------------
@@ -454,6 +459,8 @@ def taylor_marginal(kappa, k, mu=0.0, n=200):
     ri = kappa / (1.0 - kappa)
     h = 1.0 / n
     r = ri + h * np.arange(1, n)
+    if not math.isfinite(float(mu)):
+        raise ValueError("mu must be finite")
     A = (mu - kappa**2) / (1.0 - kappa**2)
     B = ri**2 * (1.0 - mu) / (1.0 - kappa**2)
     if A >= 0.0:
@@ -614,41 +621,45 @@ def heating_numerical(Na, n=1.0, walls="isothermal", n_y=400, tol=1e-12):
 
     theta = np.zeros(m)
     ab = np.zeros((3, m))
-    for _ in range(100):
-        e = np.exp(theta / n)
-        mean = float(np.sum(w * e))
-        q = Na * mean ** (-n - 1.0) * e
-        res = np.empty(m)
-        res[1:-1] = (theta[:-2] - 2.0 * theta[1:-1] + theta[2:]) * inv_h2 + q[1:-1]
-        if walls == "isothermal":
-            res[0] = theta[0]
-        else:                                  # insulated wall at y = 0 (second-order mirror condition)
-            res[0] = 2.0 * (theta[1] - theta[0]) * inv_h2 + q[0]
-        res[-1] = theta[-1]
+    stages = [float(Na)] if Na <= 4.0 else list(np.geomspace(4.0, float(Na), math.ceil(math.log2(Na / 4.0)) + 1))
+    for na in stages:
+        for _ in range(150):
+            e = np.exp(theta / n)
+            mean = float(np.sum(w * e))
+            q = na * mean ** (-n - 1.0) * e
+            res = np.empty(m)
+            res[1:-1] = (theta[:-2] - 2.0 * theta[1:-1] + theta[2:]) * inv_h2 + q[1:-1]
+            if walls == "isothermal":
+                res[0] = theta[0]
+            else:                                  # insulated wall at y = 0 (second-order mirror condition)
+                res[0] = 2.0 * (theta[1] - theta[0]) * inv_h2 + q[0]
+            res[-1] = theta[-1]
 
-        # Exact Jacobian J = T - u v^T where T is tridiagonal and v = w * e
-        ab.fill(0.0)
-        ab[0, 2:] = inv_h2                     # T[i, i+1] for i = 1..m-2
-        ab[1, 1:-1] = -2.0 * inv_h2 + q[1:-1] / n
-        ab[2, :-2] = inv_h2                    # T[i, i-1] for i = 1..m-2
-        ab[1, -1] = 1.0                        # row m-1: theta[-1] = 0
-        u = np.zeros(m)
-        u[1:-1] = ((n + 1.0) / (n * mean)) * q[1:-1]
-        if walls == "isothermal":
-            ab[1, 0] = 1.0
+            # Exact Jacobian J = T - u v^T where T is tridiagonal and v = w * e
+            ab.fill(0.0)
+            ab[0, 2:] = inv_h2                     # T[i, i+1] for i = 1..m-2
+            ab[1, 1:-1] = -2.0 * inv_h2 + q[1:-1] / n
+            ab[2, :-2] = inv_h2                    # T[i, i-1] for i = 1..m-2
+            ab[1, -1] = 1.0                        # row m-1: theta[-1] = 0
+            u = np.zeros(m)
+            u[1:-1] = ((n + 1.0) / (n * mean)) * q[1:-1]
+            if walls == "isothermal":
+                ab[1, 0] = 1.0
+            else:
+                ab[1, 0] = -2.0 * inv_h2 + q[0] / n
+                ab[0, 1] = 2.0 * inv_h2
+                u[0] = ((n + 1.0) / (n * mean)) * q[0]
+            v = w * e
+            sol = solve_banded((1, 1), ab, np.column_stack((res, u)))
+            yr, yu = sol[:, 0], sol[:, 1]
+            delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
+            max_step = float(np.abs(delta).max())
+            alpha = min(1.0, 2.0 * n / max_step) if max_step > 0.0 else 1.0
+            theta = theta - alpha * delta
+            if max_step < tol * 1e2:
+                break
         else:
-            ab[1, 0] = -2.0 * inv_h2 + q[0] / n
-            ab[0, 1] = 2.0 * inv_h2
-            u[0] = ((n + 1.0) / (n * mean)) * q[0]
-        v = w * e
-        sol = solve_banded((1, 1), ab, np.column_stack((res, u)))
-        yr, yu = sol[:, 0], sol[:, 1]
-        delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
-        theta = theta - delta
-        if np.abs(delta).max() < tol * 1e2:
-            break
-    else:
-        raise RuntimeError("heating_numerical did not converge")
+            raise RuntimeError("heating_numerical did not converge")
     e = np.exp(theta / n)
     return float(np.sum(w * e)) ** (-n), float(theta.max())
 
@@ -761,8 +772,10 @@ def capillary_heating_numerical(Na, n=200, tol=1e-12):
             sol = solve_banded((1, 1), ab, np.column_stack((r0, u)))
             yr, yu = sol[:, 0], sol[:, 1]
             delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
-            phi = phi - delta
-            if np.abs(delta).max() < tol * 1e2:
+            max_step = float(np.abs(delta).max())
+            alpha = min(1.0, 2.0 / max_step) if max_step > 0.0 else 1.0
+            phi = phi - alpha * delta
+            if max_step < tol * 1e2:
                 break
         else:
             raise RuntimeError("capillary_heating_numerical did not converge")
@@ -789,10 +802,18 @@ def capillary_heating_developing(Na, zeta_end, n=100, n_steps=400, zeta_start=1e
     """
     from scipy.linalg import solve_banded
 
-    if not (math.isfinite(float(Na)) and Na >= 0.0 and math.isfinite(float(zeta_end)) and zeta_end > 0.0):
-        raise ValueError("Na must be non-negative and zeta_end positive")
-    if n < 4:
-        raise ValueError("n must be at least 4")
+    if not (
+        math.isfinite(float(Na))
+        and Na >= 0.0
+        and math.isfinite(float(zeta_start))
+        and math.isfinite(float(zeta_end))
+        and 0.0 < zeta_start < zeta_end
+        and math.isfinite(float(dz_max))
+        and dz_max > 0.0
+    ):
+        raise ValueError("Na >= 0, 0 < zeta_start < zeta_end and dz_max > 0 are required")
+    if n < 4 or n_steps < 1:
+        raise ValueError("n must be at least 4 and n_steps at least 1")
     h, s = _capillary_grid(n)
     band0 = _capillary_diffusion(n)
     if wall == "adiabatic":
@@ -821,7 +842,7 @@ def capillary_heating_developing(Na, zeta_end, n=100, n_steps=400, zeta_start=1e
     for k in range(1, zeta.size):
         dz = zeta[k] - zeta[k - 1]
         old, u_old = phi.copy(), u.copy()
-        for _ in range(100):
+        for it in range(150):
             g, u, e = flow(phi)
             src = 0.25 * Na * g * g * s**2 * e
             face = -np.cumsum((u - u_old) * s * h) / dz      # s v at the outer face of each cell
@@ -834,8 +855,10 @@ def capillary_heating_developing(Na, zeta_end, n=100, n_steps=400, zeta_start=1e
             band[2, :-1] -= f_w[1:]
             rhs = u_old / dz * old + src * (1.0 - phi)
             new = solve_banded((1, 1), band, rhs)
-            change = np.abs(new - phi).max()
-            phi = new
+            step = new - phi
+            change = float(np.abs(step).max())
+            relax = 0.5 if it >= 15 else min(1.0, 2.0 / change) if change > 0.0 else 1.0
+            phi = phi + relax * step
             if change < 1e-12:
                 break
         else:
@@ -975,8 +998,10 @@ def slit_heating_numerical(Na, cells=200, tol=1e-12):
             sol = solve_banded((1, 1), ab, np.column_stack((r0, u)))
             yr, yu = sol[:, 0], sol[:, 1]
             delta = yr + (float(np.dot(v, yr)) / (1.0 - float(np.dot(v, yu)))) * yu
-            phi = phi - delta
-            if np.abs(delta).max() < tol * 1e2:
+            max_step = float(np.abs(delta).max())
+            alpha = min(1.0, 2.0 / max_step) if max_step > 0.0 else 1.0
+            phi = phi - alpha * delta
+            if max_step < tol * 1e2:
                 break
         else:
             raise RuntimeError("slit_heating_numerical did not converge")
@@ -1080,6 +1105,25 @@ def rotor_with_liquid_inertia(t, motor_torque, I, R, h, eta, rho, nodes=81, subs
     from scipy.linalg import solve_banded
 
     t = np.asarray(t, dtype=float)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be finite and strictly increasing with at least two points")
+    if not (
+        math.isfinite(float(I))
+        and I > 0.0
+        and math.isfinite(float(R))
+        and R > 0.0
+        and math.isfinite(float(h))
+        and h > 0.0
+        and math.isfinite(float(eta))
+        and eta > 0.0
+        and math.isfinite(float(rho))
+        and rho > 0.0
+    ):
+        raise ValueError("I, R, h, eta and rho must be positive and finite")
+    if isinstance(nodes, bool) or not isinstance(nodes, int) or nodes < 3:
+        raise ValueError("nodes must be an integer >= 3")
+    if isinstance(substeps, bool) or not isinstance(substeps, int) or substeps < 1:
+        raise ValueError("substeps must be an integer >= 1")
     n = nodes
     dz = h / (n - 1)
     c = math.pi * R**4 / 2.0

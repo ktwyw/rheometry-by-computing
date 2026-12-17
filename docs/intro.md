@@ -22,6 +22,7 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 - **Extensional rheometry (Part III):** start with [Chapter 12 (Pulling a filament)](../notebooks/part3_extension/12_filament.ipynb), [Chapter 13 (Lubricated squeezing)](../notebooks/part3_extension/13_biaxial.ipynb), and [Chapter 14 (Extensional indexers)](../notebooks/part3_extension/14_indexers.ipynb).
 - **Instrument dynamics & signals (Part IV):** start with [Chapter 15 (Torque transducer)](../notebooks/part4_instrument/15_transducer.ipynb) through [Chapter 18 (From signals to $G'$ and $G''$)](../notebooks/part4_instrument/18_signals.ipynb).
 - **Reference pages:** [Notation](notation.md) · [Independent checks](errata_check.md) · [References](references.md).
+- **Run interactively:** launch any chapter or worked-solution notebook in Google Colab via its top-of-page badge, or browse the source repository on [GitHub](https://github.com/ktwyw/rheometry-by-computing).
 
 ## Physics in motion
 
@@ -84,10 +85,10 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 ## Companion books
 
 - **The Computational Rheology Trilogy:** [Volume I — Fundamentals](https://github.com/ktwyw/computational-rheology-fundamentals) · [Volume II — Applied](https://github.com/ktwyw/computational-rheology-applied) · [Volume III — Advanced](https://github.com/ktwyw/computational-rheology-advanced)
-- **Polymer processing & soft matter:** [sheet-die-design](https://github.com/ktwyw/sheet-die-design) · [screw-extrusion](https://github.com/ktwyw/screw-extrusion) · [melt-printing](https://github.com/ktwyw/melt-printing) · [onsager-variational-methods](https://github.com/ktwyw/onsager-variational-methods) · [engbayesopt](https://github.com/ktwyw/engbayesopt)
+- **Polymer fluid mechanics & processing:** [dpl](https://github.com/ktwyw/dpl) · [sheet-die-design](https://github.com/ktwyw/sheet-die-design) · [screw-extrusion](https://github.com/ktwyw/screw-extrusion) · [melt-printing](https://github.com/ktwyw/melt-printing) · [onsager-variational-methods](https://github.com/ktwyw/onsager-variational-methods) · [engbayesopt](https://github.com/ktwyw/engbayesopt)
 
 ## Author & license
 
 **Yanwei Wang** · Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University, Astana, Kazakhstan · [yanwei.wang@nu.edu.kz](mailto:yanwei.wang@nu.edu.kz) · [NU Research Portal](https://research.nu.edu.kz/en/persons/yanwei-wang/) · ORCID [0000-0002-8488-9833](https://orcid.org/0000-0002-8488-9833) · GitHub [@ktwyw](https://github.com/ktwyw)
 
-Code is licensed under the **MIT License**; text, figures, animations, and notebook outputs are licensed under **CC BY 4.0**.
+Source repository: [github.com/ktwyw/rheometry-by-computing](https://github.com/ktwyw/rheometry-by-computing). Code is licensed under the [MIT License](https://github.com/ktwyw/rheometry-by-computing/blob/main/LICENSE); text, figures, animations, and notebook outputs are licensed under [CC BY 4.0](https://github.com/ktwyw/rheometry-by-computing/blob/main/DATA_LICENSE.md).

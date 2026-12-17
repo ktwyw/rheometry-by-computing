@@ -24,22 +24,22 @@ LOST_WIDTH_C = (1.549, 1.195, 0.996, 0.869, 0.781, 0.717, 0.6302)
 
 def wall_stress(gradient, H):
     """Stress on the wide wall far from the side walls, ``H (-dp/dx) / 2``."""
-    if H <= 0:
-        raise ValueError("H must be positive")
+    if not (math.isfinite(H) and H > 0):
+        raise ValueError("H must be positive and finite")
     return 0.5 * H * np.asarray(gradient, dtype=float)
 
 
 def wall_stress_perimeter(gradient, H, W):
     """Wall stress averaged over the whole perimeter, ``H (-dp/dx) / (2 (1 + H/W))``."""
-    if H <= 0 or W <= 0:
-        raise ValueError("H and W must be positive")
+    if not (math.isfinite(H) and H > 0 and math.isfinite(W) and W > 0):
+        raise ValueError("H and W must be positive and finite")
     return 0.5 * H * np.asarray(gradient, dtype=float) / (1.0 + H / W)
 
 
 def apparent_rate(Q, W, H):
     """Apparent (Newtonian) wall shear rate ``6 Q / (W H^2)``."""
-    if H <= 0 or W <= 0:
-        raise ValueError("H and W must be positive")
+    if not (math.isfinite(H) and H > 0 and math.isfinite(W) and W > 0):
+        raise ValueError("H and W must be positive and finite")
     return 6.0 * np.asarray(Q, dtype=float) / (W * H**2)
 
 
@@ -51,8 +51,8 @@ def wall_rate(rate_a, slope):
 def power_law_factor(n):
     """Ratio of the true to the apparent wall shear rate of a power-law liquid, ``(2n + 1)/(3n)``."""
     n = np.asarray(n, dtype=float)
-    if np.any(n <= 0):
-        raise ValueError("n must be positive")
+    if np.any(~np.isfinite(n)) or np.any(n <= 0):
+        raise ValueError("n must be positive and finite")
     return (2.0 * n + 1.0) / (3.0 * n)
 
 
@@ -114,13 +114,16 @@ def apparent_rate_of_stress(tau_w, rate_of_stress, n_quad=64):
     tau_w = np.atleast_1d(np.asarray(tau_w, dtype=float))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
-    return 3.0 * (x * rate_of_stress(tau_w[:, None] * x[None, :]) * w).sum(axis=1)
+    out = 3.0 * (x * rate_of_stress(tau_w.ravel()[:, None] * x[None, :]) * w).sum(axis=1)
+    return out.reshape(tau_w.shape)
 
 
 def ellis_apparent_rate(tau_w, eta0, tau_half, alpha):
     """Apparent wall shear rate of an Ellis liquid in a slit, in closed form."""
     tau_w = np.asarray(tau_w, dtype=float)
-    return tau_w / eta0 * (1.0 + 3.0 / (alpha + 2.0) * (tau_w / tau_half) ** (alpha - 1.0))
+    safe = np.where(tau_w == 0.0, 1.0, tau_w)
+    out = np.where(tau_w == 0.0, 0.0, tau_w / eta0 * (1.0 + 3.0 / (alpha + 2.0) * (safe / tau_half) ** (alpha - 1.0)))
+    return float(out) if tau_w.ndim == 0 else out
 
 
 def ellis_wall_stress(rate_a, eta0, tau_half, alpha):
@@ -131,14 +134,14 @@ def ellis_wall_stress(rate_a, eta0, tau_half, alpha):
     if np.any(~np.isfinite(rate_a)) or np.any(rate_a < 0.0):
         raise ValueError("rate_a must be finite and non-negative")
     lo = np.zeros_like(rate_a)
-    hi = eta0 * rate_a
+    hi = np.maximum(eta0 * rate_a, 1e-300)
     for _ in range(200):
         mid = 0.5 * (lo + hi)
         low = ellis_apparent_rate(mid, eta0, tau_half, alpha) < rate_a
         lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
-        if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1.0)):
+        if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1e-300)):
             break
-    return 0.5 * (lo + hi)
+    return np.where(rate_a == 0.0, 0.0, 0.5 * (lo + hi))
 
 
 # ---------------------------------------------------------------------------------------
@@ -153,13 +156,14 @@ def newtonian_flow_factor(aspect, terms=200):
     a = np.atleast_1d(np.asarray(aspect, dtype=float))
     if np.any(~np.isfinite(a)) or np.any(a <= 0):
         raise ValueError("aspect must be positive and finite")
-    narrow = a < 1.0
-    a_eff = np.where(narrow, 1.0 / a, a)
+    a_flat = a.ravel()
+    narrow = a_flat < 1.0
+    a_eff = np.where(narrow, 1.0 / a_flat, a_flat)
     k = np.arange(1, 2 * terms, 2, dtype=float)
     series = (np.tanh(k[None, :] * math.pi * a_eff[:, None] / 2.0) / k[None, :] ** 5).sum(axis=1)
     f_eff = 1.0 - 192.0 / (math.pi**5 * a_eff) * series
-    out = np.where(narrow, a**2 * f_eff, f_eff)
-    return out if np.ndim(aspect) else float(out[0])
+    out = np.where(narrow, a_flat**2 * f_eff, f_eff).reshape(a.shape)
+    return out if np.ndim(aspect) else float(out.ravel()[0])
 
 
 def newtonian_wall_stress_profile(z_over_H, aspect, terms=200):
@@ -172,19 +176,21 @@ def newtonian_wall_stress_profile(z_over_H, aspect, terms=200):
     z = np.atleast_1d(np.asarray(z_over_H, dtype=float))
     if np.any(~np.isfinite(z)) or np.any(np.abs(z) > 0.5 * aspect + 1e-12):
         raise ValueError("z_over_H must lie within [-aspect / 2, aspect / 2]")
-    az = np.minimum(np.abs(z), 0.5 * aspect)
+    az = np.minimum(np.abs(z.ravel()), 0.5 * aspect)
     k = np.arange(1, 2 * terms, 2, dtype=float)
     arg = k[None, :] * math.pi
     # cosh(k pi z) / cosh(k pi a / 2), written with exponentials to avoid overflow
     ratio = (np.exp(arg * (az[:, None] - aspect / 2.0)) + np.exp(-arg * (az[:, None] + aspect / 2.0))) \
         / (1.0 + np.exp(-arg * aspect))
-    return 1.0 - 8.0 / math.pi**2 * (ratio / k[None, :] ** 2).sum(axis=1)
+    out = 1.0 - 8.0 / math.pi**2 * (ratio / k[None, :] ** 2).sum(axis=1)
+    out = np.where(az >= 0.5 * aspect, 0.0, out)
+    return out.reshape(z.shape)
 
 
 def lost_width(n):
     """Width lost to the two side walls, in units of ``H``, for a power-law liquid (0.3 <= n <= 1)."""
     n = np.asarray(n, dtype=float)
-    if np.any(n < LOST_WIDTH_N[0]) or np.any(n > LOST_WIDTH_N[-1]):
+    if np.any(~np.isfinite(n)) or np.any(n < LOST_WIDTH_N[0]) or np.any(n > LOST_WIDTH_N[-1]):
         raise ValueError("lost_width is tabulated for 0.3 <= n <= 1")
     return np.interp(n, LOST_WIDTH_N, LOST_WIDTH_C)
 
@@ -192,7 +198,7 @@ def lost_width(n):
 def flow_factor(aspect, n=1.0):
     """Flow rate over that of a slit without side walls, ``1 - c(n) H / W``, for ``W/H >= 4``."""
     aspect = np.asarray(aspect, dtype=float)
-    if np.any(aspect < 4.0):
+    if np.any(~np.isfinite(aspect)) or np.any(aspect < 4.0):
         raise ValueError("the lost-width rule is for W/H of 4 or more")
     return 1.0 - lost_width(n) / aspect
 
@@ -207,12 +213,17 @@ def pressure_profile(distance, gradient0, b=0.0, p_exit=0.0):
     the exit plane: ``p = p_exit - ln(1 - b gradient0 exp(b p_exit) distance) / b``.
     """
     distance = np.asarray(distance, dtype=float)
-    if b == 0:
-        return p_exit + gradient0 * distance
-    u = b * gradient0 * math.exp(b * p_exit) * distance
-    if np.any(u >= 1.0):
+    b_arr = np.asarray(b, dtype=float)
+    g0 = np.asarray(gradient0, dtype=float)
+    pe = np.asarray(p_exit, dtype=float)
+    u = b_arr * g0 * np.exp(b_arr * pe) * distance
+    if np.any(~np.isfinite(u)) or np.any(u >= 1.0):
         raise ValueError("the flow rate cannot be reached over this distance")
-    return p_exit - np.log1p(-u) / b
+    zero = b_arr == 0.0
+    safe_b = np.where(zero, 1.0, b_arr)
+    safe_u = np.where(zero, 0.0, u)
+    out = np.where(zero, pe + g0 * distance, pe - np.log1p(-safe_u) / safe_b)
+    return float(out) if out.ndim == 0 else out
 
 
 def profile_fit(distance, p, order=2):
@@ -224,14 +235,27 @@ def profile_fit(distance, p, order=2):
     if isinstance(order, bool) or not isinstance(order, int) or order < 1:
         raise ValueError("order must be an integer >= 1")
     distance, p = np.asarray(distance, dtype=float), np.asarray(p, dtype=float)
-    if distance.ndim != 1 or p.ndim != 1 or distance.size != p.size or distance.size < order + 1:
-        raise ValueError("more transducers are needed for this order")
+    if (
+        distance.ndim != 1
+        or p.ndim != 1
+        or distance.size != p.size
+        or distance.size < order + 1
+        or np.any(~np.isfinite(distance))
+        or np.any(~np.isfinite(p))
+        or np.unique(distance).size < order + 1
+    ):
+        raise ValueError("at least order + 1 distinct finite transducers and matching finite pressures are needed")
     scale = float(np.max(np.abs(distance)))
     if not (math.isfinite(scale) and scale > 0.0):
         raise ValueError("transducer distances must be finite and not all zero")
     c = np.polyfit(distance / scale, p, order)
     c0, c1 = c[-1], c[-2] / scale
-    b_est = 2.0 * (c[-3] / scale**2) / c1**2 if order >= 2 else float("nan")
+    if order >= 2:
+        if abs(c1) <= 1e-12 * max(float(np.max(np.abs(p))) / scale, 1.0):
+            raise ValueError("zero pressure gradient at exit: b_estimate is undefined")
+        b_est = 2.0 * (c[-3] / scale**2) / c1**2
+    else:
+        b_est = float("nan")
     return c0, c1, b_est
 
 
@@ -240,7 +264,8 @@ def exit_pressure_from_n1(tau_w, n1_of_stress, n_quad=64):
     tau_w = np.atleast_1d(np.asarray(tau_w, dtype=float))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
-    return (n1_of_stress(tau_w[:, None] * x[None, :]) * w).sum(axis=1)
+    out = (n1_of_stress(tau_w.ravel()[:, None] * x[None, :]) * w).sum(axis=1)
+    return out.reshape(tau_w.shape)
 
 
 def n1_from_exit_pressure(tau_w, p_exit):
@@ -270,7 +295,7 @@ def hole_pressure_from_n1(tau_w, n_of_stress, slot="transverse", n_quad=64):
     tau_w = np.atleast_1d(np.asarray(tau_w, dtype=float))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
-    integral = (n_of_stress(tau_w[:, None] * x[None, :]) / x[None, :] * w).sum(axis=1)
+    integral = (n_of_stress(tau_w.ravel()[:, None] * x[None, :]) / x[None, :] * w).sum(axis=1).reshape(tau_w.shape)
     if slot == "transverse":
         return 0.5 * integral
     if slot == "parallel":
@@ -292,9 +317,9 @@ def normal_stress_from_hole_pressure(tau_w, p_hole, slot="transverse"):
         or np.any(~np.isfinite(p_hole))
         or np.any(tau_w <= 0)
         or np.any(np.diff(tau_w) <= 0)
-        or np.any(p_hole == 0)
+        or not (np.all(p_hole > 0.0) or np.all(p_hole < 0.0))
     ):
-        raise ValueError("at least three finite points with positive increasing stress and non-zero hole pressure are needed")
+        raise ValueError("at least three finite points with positive increasing stress and uniform-sign non-zero hole pressure are needed")
     slope = np.gradient(np.log(np.abs(p_hole)), np.log(tau_w), edge_order=2)
     if slot == "transverse":
         return 2.0 * slope * p_hole

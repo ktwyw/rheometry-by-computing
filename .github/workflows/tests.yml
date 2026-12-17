@@ -40,13 +40,14 @@ jobs:
           /tmp/min_env/bin/pip install /tmp/dist/rheometrics-*.whl
           cd /tmp
           /tmp/min_env/bin/python - << 'PY'
-          import importlib.util, sys, types
+          import importlib.metadata, importlib.util, sys, types
 
           assert importlib.util.find_spec("scipy") is None, "scipy must not be installed with core wheel"
           assert importlib.util.find_spec("matplotlib") is None, "matplotlib must not be installed with core wheel"
 
           import rheometrics as rm
-          assert rm.__version__ == "1.1.0"
+          dist_ver = importlib.metadata.version("rheometrics")
+          assert rm.__version__ == dist_ver, f"__version__ {rm.__version__!r} != dist {dist_ver!r}"
 
           core_modules = [
               name for name in rm.__all__
@@ -88,6 +89,23 @@ jobs:
           tar -xzf /tmp/sdist_dist/*.tar.gz -C /tmp/sdist_check --strip-components=1
           cd /tmp/sdist_check
           pip install -e ".[test]"
+          pytest -p no:cacheprovider -W error -q
+
+  isolated-numpy1:
+    name: NumPy 1.26 / SciPy 1.12 compatibility (Python 3.10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Install NumPy 1.26 / SciPy 1.12 baseline and run full pytest
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python -m pip install --upgrade pip
+          pip install "numpy==1.26.4" "scipy==1.12.0" "matplotlib==3.8.4" "pytest>=8.0" "nbformat>=5.9,<6" "markdown-it-py>=3.0" "pyyaml>=6.0"
+          pip install --no-deps --no-build-isolation -e .
           pytest -p no:cacheprovider -W error -q
 
   test:
@@ -158,6 +176,13 @@ jobs:
                   kernel_name="python3",
                   resources={"metadata": {"path": str(p.parent)}},
               ).execute()
+              for idx, cell in enumerate(nb.cells):
+                  if cell.cell_type != "code":
+                      continue
+                  for out in cell.get("outputs", []):
+                      if out.get("output_type") == "stream" and out.get("name") == "stderr":
+                          txt = out.get("text", "").strip()
+                          assert not txt, f"{path_str} cell {idx} emitted stderr: {txt!r}"
               return path_str
 
           files = sorted(str(p) for p in Path("notebooks").rglob("*.ipynb")) + sorted(

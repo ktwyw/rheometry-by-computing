@@ -33,7 +33,10 @@ def shear_rate(Omega, beta):
 
 def plate_stress(M, R):
     """Shear stress on the plate, ``3 M / (2 pi R^3)`` (exact for any liquid)."""
-    return 3.0 * np.asarray(M, dtype=float) / (2.0 * math.pi * R**3)
+    R_arr = np.asarray(R, dtype=float)
+    if np.any(~np.isfinite(R_arr)) or np.any(R_arr <= 0.0):
+        raise ValueError("R must be positive and finite")
+    return 3.0 * np.asarray(M, dtype=float) / (2.0 * math.pi * R_arr**3)
 
 
 def stress_ratio_cone_to_plate(beta):
@@ -74,8 +77,8 @@ def angular_velocity(tau_plate, beta, rate_of_stress, n_quad=64):
     tau_plate = np.atleast_1d(np.asarray(tau_plate, dtype=float))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     theta = 0.5 * math.pi - 0.5 * b * (1.0 - x)
-    values = rate_of_stress(tau_plate[:, None] / np.sin(theta)[None, :] ** 2) / np.sin(theta)[None, :]
-    return 0.5 * b * (values * w).sum(axis=1)
+    values = rate_of_stress(tau_plate.ravel()[:, None] / np.sin(theta)[None, :] ** 2) / np.sin(theta)[None, :]
+    return (0.5 * b * (values * w).sum(axis=1)).reshape(tau_plate.shape)
 
 
 def inertia_thrust(rho, Omega, R):

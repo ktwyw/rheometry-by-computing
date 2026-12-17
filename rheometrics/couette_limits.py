@@ -85,11 +85,20 @@ def nahme_number(V, eta0, beta, k_thermal, h=None, n=1.0, m0=None):
     For a power-law liquid pass ``n``, the consistency ``m0`` and the gap ``h``:
     ``Na = beta m0 V^(n+1) / (k h^(n-1))``.
     """
+    if not (math.isfinite(k_thermal) and k_thermal > 0.0 and math.isfinite(n) and n > 0.0):
+        raise ValueError("k_thermal and n must be positive and finite")
+    V_arr = np.asarray(V, dtype=float)
+    if np.any(~np.isfinite(V_arr)):
+        raise ValueError("V must be finite")
     if n == 1.0:
-        return beta * eta0 * V * V / k_thermal
+        out = beta * eta0 * V_arr * V_arr / k_thermal
+        return float(out) if np.ndim(V) == 0 and np.ndim(eta0) == 0 and np.ndim(beta) == 0 else out
     if m0 is None or h is None:
         raise ValueError("a power-law liquid needs m0 and h")
-    return beta * m0 * V ** (n + 1.0) / (k_thermal * h ** (n - 1.0))
+    if not (math.isfinite(h) and h > 0.0):
+        raise ValueError("h must be positive and finite")
+    out = beta * m0 * np.abs(V_arr) ** (n + 1.0) / (k_thermal * h ** (n - 1.0))
+    return float(out) if np.ndim(V) == 0 and np.ndim(m0) == 0 and np.ndim(beta) == 0 else out
 
 
 def _log_sinh_over_c(c: float) -> float:

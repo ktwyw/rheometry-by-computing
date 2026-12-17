@@ -26,7 +26,10 @@ from .extension import _phi1
 # ---------------------------------------------------------------------------------------
 def biaxial_strain(L, L0):
     """Biaxial Hencky strain ``-(1/2) ln(L / L0)``."""
-    return -0.5 * np.log(np.asarray(L, dtype=float) / L0) + 0.0
+    L_arr = np.asarray(L, dtype=float)
+    eps = -0.5 * np.log(L_arr / L0)
+    out = np.where(np.abs(eps) < 1e-14, 0.0, eps)
+    return float(out) if L_arr.ndim == 0 and np.ndim(L0) == 0 else out
 
 
 def biaxial_rate(L, dLdt):
@@ -225,4 +228,6 @@ def two_layer_squeeze(t, f, R, L0, delta0, eta, eta_L, substeps=20, edge=True):
             y = y + step * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
         out.append(y.copy())
     out = np.exp(np.array(out))
+    out[0, 0] = float(L0)
+    out[0, 1] = float(delta0)
     return out[:, 0], out[:, 1]

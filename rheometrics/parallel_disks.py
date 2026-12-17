@@ -53,7 +53,8 @@ def torque(rate_R, R, stress_of_rate, n_quad=64):
     rate_R = np.atleast_1d(np.asarray(rate_R, dtype=float))
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
-    return 2.0 * math.pi * R**3 * (x**2 * stress_of_rate(rate_R[:, None] * x[None, :]) * w).sum(axis=1)
+    out = 2.0 * math.pi * R**3 * (x**2 * stress_of_rate(rate_R.ravel()[:, None] * x[None, :]) * w).sum(axis=1)
+    return out.reshape(rate_R.shape)
 
 
 def log_slope(rate_R, M):

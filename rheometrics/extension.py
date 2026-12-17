@@ -74,7 +74,8 @@ def _phi1(x):
     small = np.abs(x_arr) < 1e-6
     safe = np.where(small, 1.0, x_arr)
     exact = -np.expm1(-safe) / safe
-    taylor = 1.0 - x_arr * (0.5 - x_arr * (1.0 / 6.0 - x_arr * (1.0 / 24.0 - x_arr / 120.0)))
+    xs = np.where(small, x_arr, 0.0)
+    taylor = 1.0 - xs * (0.5 - xs * (1.0 / 6.0 - xs * (1.0 / 24.0 - xs / 120.0)))
     out = np.where(small, taylor, exact)
     return out if np.ndim(x) else float(out)
 
@@ -137,8 +138,11 @@ def newtonian_slices(L, area0, length0, viscosity=None):
     if np.any(area0 <= 0.0) or np.any(length0 <= 0.0) or np.any(eta <= 0.0):
         raise ValueError("area0, length0 and viscosity must be positive")
     vol = area0 * length0
-    if L < length0.sum():
+    L0 = float(length0.sum())
+    if not math.isfinite(float(L)) or L < L0:
         raise ValueError("L must not be smaller than the initial length")
+    if L == L0:
+        return area0.copy(), 0.0
     lo, hi = 0.0, float(np.min(area0 * eta))
     for _ in range(200):
         mid = 0.5 * (lo + hi)
@@ -146,7 +150,7 @@ def newtonian_slices(L, area0, length0, viscosity=None):
             lo = mid
         else:
             hi = mid
-        if hi - lo <= 1e-15 * max(hi, 1.0):
+        if hi - lo <= 1e-15 * max(hi, 1e-300):
             break
     Q = 0.5 * (lo + hi)
     return area0 - Q / eta, Q
@@ -158,7 +162,7 @@ def defect_strain_limit(defect):
     ``defect`` is the relative deficit of area, or of viscosity, of a short part of a long sample.
     """
     defect = np.asarray(defect, dtype=float)
-    if np.any(defect <= 0) or np.any(defect >= 1):
+    if np.any(~np.isfinite(defect)) or np.any(defect <= 0) or np.any(defect >= 1):
         raise ValueError("defect must lie between 0 and 1")
     return np.log(1.0 / defect)
 

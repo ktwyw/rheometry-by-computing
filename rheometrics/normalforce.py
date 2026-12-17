@@ -68,8 +68,17 @@ def indicated_force(t, force, lam, start=0.0):
         raise ValueError("lam must be finite and non-negative")
     t = np.asarray(t, dtype=float)
     force = np.asarray(force, dtype=float)
-    if t.ndim != 1 or force.ndim != 1 or t.size != force.size or t.size < 2 or np.any(np.diff(t) <= 0.0):
-        raise ValueError("t and force must be 1D arrays of equal length >= 2 with strictly increasing t")
+    if (
+        t.ndim != 1
+        or force.ndim != 1
+        or t.size != force.size
+        or t.size < 2
+        or np.any(~np.isfinite(t))
+        or np.any(~np.isfinite(force))
+        or np.any(np.diff(t) <= 0.0)
+        or not math.isfinite(float(start))
+    ):
+        raise ValueError("t and force must be finite 1D arrays of equal length >= 2 with strictly increasing t and finite start")
     out = np.empty_like(force)
     out[0] = start
     if lam == 0.0:

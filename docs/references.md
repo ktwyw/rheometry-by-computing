@@ -116,5 +116,5 @@ The project is based primarily on the first book of this list ([author's page](h
 - Macosko, C. W. (1994). *Rheology: Principles, Measurements, and Applications.* Wiley-VCH, New York, ISBN 978-0-471-18575-8. [all chapters]
 - Bird, R. B., Armstrong, R. C. and Hassager, O. (1987). *Dynamics of Polymeric Liquids, Volume 1: Fluid Mechanics*, 2nd edn. Wiley, New York. [Chapters 7, 8, 9, 10, 12, 13 and 14]
 - Ferry, J. D. (1980). *Viscoelastic Properties of Polymers*, 3rd edn. Wiley, New York. [Chapter 18]
-- Tanner, R. I. (2000). *Engineering Rheology*, 2nd edn. Oxford University Press. [Chapter 11]
+- Tanner, R. I. (2000). *Engineering Rheology*, 2nd edn. Oxford University Press, Oxford. [Chapter 11]
 - Walters, K. (1975). *Rheometry.* Chapman and Hall, London. [Chapters 15, 16 and 17]

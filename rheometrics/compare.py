@@ -78,7 +78,8 @@ def limits(geometry, rate, viscosity, rho, beta, k_thermal, edge_stress=None, se
             kap = s["kappa"]
             if not (math.isfinite(kap) and 0.0 < kap < 1.0):
                 raise ValueError("kappa must lie between 0 and 1")
-            s["taylor_reynolds"] = math.sqrt(1695.0 * kap / (1.0 - kap))
+            if kap != DEFAULT_SETUP["kappa"]:
+                s["taylor_reynolds"] = math.sqrt(1695.0 * kap / (1.0 - kap))
     if not (math.isfinite(s["kappa"]) and 0.0 < s["kappa"] < 1.0):
         raise ValueError("kappa must lie between 0 and 1")
     rate = np.asarray(rate, dtype=float)

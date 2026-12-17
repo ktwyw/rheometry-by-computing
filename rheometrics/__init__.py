@@ -45,7 +45,7 @@ from .falling_ball import (
     wall_factor_tube,
 )
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 _LAZY_SUBMODULES = frozenset({"plotting", "reference"})
 

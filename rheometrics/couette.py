@@ -59,13 +59,20 @@ def rate_power_law(Omega, kappa, n, at="bob"):
     """Shear rate of a power-law liquid of index ``n`` at the bob (or at the cup)."""
     k = _kappa(kappa)
     _check_at(at)
-    n = np.asarray(n, dtype=float)
-    if np.any(~np.isfinite(n)) or np.any(n <= 0.0):
+    n_arr = np.asarray(n, dtype=float)
+    if np.any(~np.isfinite(n_arr)) or np.any(n_arr <= 0.0):
         raise ValueError("the power-law index must be positive and finite")
-    expo = 2.0 * math.log(k) / n
+    om = np.asarray(Omega, dtype=float)
+    is_newt = n_arr == 1.0
+    safe_n = np.where(is_newt, 1.0, n_arr)
+    expo = 2.0 * math.log(k) / safe_n
     denom = -np.expm1(expo)
-    rate = 2.0 * np.asarray(Omega, dtype=float) / (n * denom)
-    return rate if at == "bob" else rate * np.exp(expo)
+    rate_pl = 2.0 * om / (safe_n * denom)
+    rate_newt = 2.0 * om / (1.0 - k * k)
+    rate = np.where(is_newt, rate_newt, rate_pl)
+    if at == "cup":
+        rate = np.where(is_newt, rate_newt * k * k, rate_pl * np.exp(expo))
+    return float(rate) if rate.ndim == 0 else rate
 
 
 def angular_velocity(tau_bob, kappa, rate_of_stress, n_quad=64):
@@ -81,9 +88,9 @@ def angular_velocity(tau_bob, kappa, rate_of_stress, n_quad=64):
         raise ValueError("the stress on the bob must be positive and finite")
     x, w = np.polynomial.legendre.leggauss(n_quad)
     span = -2.0 * math.log(k)                       # ln(tau_bob / tau_cup)
-    ln_tau = np.log(tau_bob)[:, None] - 0.5 * span * (1.0 - x)[None, :]
+    ln_tau = np.log(tau_bob.ravel())[:, None] - 0.5 * span * (1.0 - x)[None, :]
     values = rate_of_stress(np.exp(ln_tau))
-    return 0.25 * span * (values * w).sum(axis=1)
+    return (0.25 * span * (values * w).sum(axis=1)).reshape(tau_bob.shape)
 
 
 def log_slope(tau, Omega):
@@ -120,6 +127,10 @@ def rate_from_data(tau_bob, Omega, kappa, method="series", terms=None):
     """
     k = _kappa(kappa)
     tau_bob, Omega = np.asarray(tau_bob, dtype=float), np.asarray(Omega, dtype=float)
+    if tau_bob.shape != Omega.shape or np.any(~np.isfinite(tau_bob)) or np.any(~np.isfinite(Omega)):
+        raise ValueError("tau_bob and Omega must be finite arrays of matching shape")
+    if terms is not None and (isinstance(terms, (bool, np.bool_)) or not isinstance(terms, (int, np.integer)) or int(terms) < 1):
+        raise ValueError("terms must be None or a positive integer")
     if method == "newtonian":
         return rate_newtonian(Omega, k)
     if method == "narrow":

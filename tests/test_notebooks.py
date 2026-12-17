@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from pathlib import Path
 
@@ -43,6 +44,7 @@ def test_notebook_execution_metadata_and_unique_ids():
     """Every notebook is nbformat >= 4.5, freshly executed, with unique cell IDs and zero errors/stderr."""
     seen_ids: set[str] = set()
     total_pngs = 0
+    neg_zero_re = re.compile(r"(?<![\d.])-0\.0+(?!\d)")
 
     for path in _all_notebooks():
         nb = nbformat.read(path, as_version=4)
@@ -69,6 +71,10 @@ def test_notebook_execution_metadata_and_unique_ids():
                     assert out.output_type != "error", f"{path.name} cell {i}: traceback {out.get('ename')}"
                     if out.output_type == "stream" and out.get("name") == "stderr":
                         assert not out.get("text", "").strip(), f"{path.name} cell {i}: stderr {out.get('text')!r}"
+                    if out.output_type == "stream" and out.get("name") == "stdout":
+                        assert not neg_zero_re.search(out.get("text", "")), (
+                            f"{path.name} cell {i}: negative-zero stdout leak"
+                        )
                     if out.output_type == "display_data" and "image/png" in out.get("data", {}):
                         has_png = True
                         total_pngs += 1
@@ -93,8 +99,11 @@ def test_colab_badges_bootstrap_pedagogy_and_relative_links():
         md_text = "\n\n".join(md_cells)
 
         assert expected_colab in md_cells[0], f"{path.name}: missing or mismatched Colab badge {expected_colab}"
-        assert "git+https://github.com/ktwyw/rheometry-by-computing.git@main" in code_cells[0], (
-            f"{path.name}: missing @main Colab pip fallback in first code cell"
+        assert "rheometrics[notebooks] @ git+https://github.com/ktwyw/rheometry-by-computing.git@main" in code_cells[0], (
+            f"{path.name}: missing @main [notebooks] Colab pip fallback in first code cell"
+        )
+        assert "Path.cwd().parents" in code_cells[0], (
+            f"{path.name}: first code cell should walk ancestor directories"
         )
         assert "importlib.invalidate_caches()" in code_cells[0], (
             f"{path.name}: missing importlib.invalidate_caches() in first code cell"
@@ -110,6 +119,11 @@ def test_colab_badges_bootstrap_pedagogy_and_relative_links():
             ex_matches = re.findall(r"^[1-9]\.\s+\*\*", ex_match.group(1), re.M)
             assert len(ex_matches) == 4, f"{path.name}: expected 4 numbered exercises, found {len(ex_matches)}"
             total_exercises += len(ex_matches)
+        else:
+            ch_num = int(path.name[:2])
+            assert f"[Back to Chapter {ch_num}]" in md_cells[-1], (
+                f"{path.name}: missing '[Back to Chapter {ch_num}]' footer"
+            )
 
         md_no_math = re.sub(r"\$\$.*?\$\$", "", md_text, flags=re.S)
         md_no_math = re.sub(r"(?<!\\)\$[^$\n]+\$", "", md_no_math)
@@ -157,6 +171,12 @@ def test_mathjax_and_markdown_hygiene():
                 if re.search(r"\\[,;: %]", m.group(0))
             ]
             assert not bad_gfm, f"README.md: GFM unescapes \\% / \\, inside inline math: {bad_gfm}"
+            for line in text.splitlines():
+                if line.lstrip().startswith("|"):
+                    for m in re.finditer(r"\$[^$\n]+\$", line):
+                        assert "|" not in m.group(0), (
+                            f"README.md: unescaped pipe inside inline math on table row: {m.group(0)!r}"
+                        )
 
     for path in _all_notebooks():
         nb = nbformat.read(path, as_version=4)
@@ -169,9 +189,35 @@ def test_visuals_links_myst_toc_and_metadata_consistency():
     """All gallery PNGs, 3 GIFs, relative doc links, myst.yml TOC, versions, and NU metadata are consistent."""
     img_dir = ROOT / "docs" / "images"
     pngs = sorted(img_dir.glob("ch*.png"))
-    assert len(pngs) == 37, f"Expected 37 gallery PNGs, found {len(pngs)}"
+    assert len(pngs) == 19, f"Expected 19 curated gallery PNGs, found {len(pngs)}"
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    # Verify byte-for-byte sync between every curated gallery PNG and its executed chapter notebook
+    ch_png_bytes: dict[str, list[bytes]] = {}
+    for nb_path in _chapter_notebooks():
+        ch = nb_path.stem.split("_")[0]
+        nb = nbformat.read(nb_path, as_version=4)
+        imgs: list[bytes] = []
+        for cell in nb.cells:
+            if cell.cell_type != "code":
+                continue
+            for out in cell.outputs:
+                if out.output_type == "display_data" and "image/png" in out.data:
+                    raw = out.data["image/png"]
+                    if isinstance(raw, list):
+                        raw = "".join(raw)
+                    imgs.append(base64.b64decode(raw))
+        ch_png_bytes[ch] = imgs
+
     for p in pngs:
         assert p.stat().st_size > 2000, f"Tiny or empty gallery image {p.name}"
+        assert f"docs/images/{p.name}" in readme_text, f"Unreferenced gallery image {p.name}"
+        m = re.fullmatch(r"ch(\d{2})_fig(\d+)\.png", p.name)
+        assert m is not None, f"Unexpected gallery filename {p.name}"
+        ch, fig_idx = m.group(1), int(m.group(2))
+        assert p.read_bytes() == ch_png_bytes[ch][fig_idx - 1], (
+            f"Gallery PNG {p.name} is out of sync with executed Chapter {ch} figure {fig_idx}"
+        )
 
     required_gifs = [
         "rotor_inertia_ringing.gif",
@@ -181,6 +227,14 @@ def test_visuals_links_myst_toc_and_metadata_consistency():
     for name in required_gifs:
         p = img_dir / name
         assert p.is_file() and p.stat().st_size > 20_000, f"Missing or tiny animation {name}"
+        raw = p.read_bytes()
+        assert raw[:6] in (b"GIF87a", b"GIF89a"), f"{name}: invalid GIF header"
+        packed = raw[10]
+        assert packed & 0x80, f"{name}: missing global color table"
+        gct_len = 2 ** ((packed & 0x07) + 1)
+        gct = raw[13 : 13 + 3 * gct_len]
+        has_pure_white = any(gct[3 * i : 3 * i + 3] == b"\xff\xff\xff" for i in range(gct_len))
+        assert has_pure_white, f"{name}: global color table lacks exact #ffffff white entry"
 
     # Verify all local Markdown links, <img src>, and MyST {figure} paths in top-level & docs markdown
     link_re = re.compile(r"(?:!\[[^\]]*\]|\[[^\]]*\])\(([^)#]+)(?:#[^)]*)?\)")

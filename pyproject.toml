@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rheometrics"
-version = "1.1.0"
+version = "1.2.0"
 description = "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -41,6 +41,7 @@ Homepage = "https://ktwyw.github.io/rheometry-by-computing/"
 Documentation = "https://ktwyw.github.io/rheometry-by-computing/"
 Repository = "https://github.com/ktwyw/rheometry-by-computing"
 Issues = "https://github.com/ktwyw/rheometry-by-computing/issues"
+"Author Profile" = "https://research.nu.edu.kz/en/persons/yanwei-wang/"
 
 [project.optional-dependencies]
 reference = ["scipy>=1.10,<2"]

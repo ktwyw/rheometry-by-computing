@@ -39,12 +39,12 @@ from rheometrics import (
 # Package contract: version, lazy submodules, and pure-NumPy core isolation
 # ---------------------------------------------------------------------------------------
 def test_pure_numpy_core_isolation_and_version():
-    assert rheometrics.__version__ == "1.1.0"
+    assert rheometrics.__version__ == "1.2.0"
     code = (
         "import sys, rheometrics; "
         "assert 'scipy' not in sys.modules, 'scipy leaked into core import'; "
         "assert 'matplotlib' not in sys.modules, 'matplotlib leaked into core import'; "
-        "assert rheometrics.__version__ == '1.1.0'"
+        "assert rheometrics.__version__ == '1.2.0'"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -464,3 +464,164 @@ def test_plotting_module_contracts():
 
     with pytest.raises(ValueError):
         plotting.figure(1, 3)
+    with pytest.raises(ValueError):
+        plotting.figure(0, 1)
+    fig_s, ax_s = plotting.figure(1, 1)
+    try:
+        with pytest.raises(ValueError):
+            plotting.slope_triangle(ax_s, -1.0, 1.0, 2.0)
+    finally:
+        plt.close(fig_s)
+
+
+# ---------------------------------------------------------------------------------------
+# Second-pass numerical, validation, 2-D broadcasting & full-coverage regressions (v1.2.0)
+# ---------------------------------------------------------------------------------------
+def test_v120_critical_numerical_and_solver_regressions():
+    # 1. Stiff Maxwell RK4 stability in transducer.simulate (C/lam >> K)
+    th_stiff, m_stiff = transducer.simulate(
+        np.linspace(0.0, 0.05, 6), lambda _s: 1.0, K=1.0, I=1e-4, C=100.0, lam=1e-2, substeps=20
+    )
+    assert np.all(np.isfinite(th_stiff)) and np.all(np.isfinite(m_stiff))
+    assert np.max(np.abs(th_stiff)) < 1e3
+
+    # 2. Narrow-gap falling_cylinder.velocity_profile (no cancellation at k = 1 - 1e-6)
+    k_narrow = 1.0 - 1e-6
+    u_wall = float(falling_cylinder.velocity_profile(k_narrow, k_narrow, closed=True))
+    assert u_wall == pytest.approx(-1.0, rel=1e-12)
+    assert float(falling_cylinder.velocity_profile(1.0, k_narrow, closed=True)) == pytest.approx(0.0, abs=1e-12)
+
+    # 3. Large-surface-tension trough_bulge_quadratic_exact (no O(u^-4) double cancellation)
+    h_big = float(free_surface.trough_bulge_quadratic_exact(0.0, 0.02, 100.0, 9800.0, 1e8))
+    u_big = 0.02 / math.sqrt(1e8 / 9800.0)
+    h_asymp = (100.0 * 0.02**2 / 9800.0) * (u_big**2 / 60.0)
+    assert h_big == pytest.approx(h_asymp, rel=1e-5)
+    assert float(free_surface.trough_bulge_quadratic_exact(0.02, 0.02, 100.0, 9800.0, 1e8)) == 0.0
+
+    # 4. Heating-solver convergence at high Na + zeta_end validation
+    g_cap, _c, _s, _p = reference.capillary_heating_numerical(512.0, n=100)
+    assert g_cap == pytest.approx(capillary.heating_stress_ratio_developed(512.0), rel=5e-3)
+    ratio_pl, _tmax = reference.heating_numerical(500.0, n=1.0, n_y=80)
+    assert ratio_pl == pytest.approx(couette_limits.heating_stress_ratio(500.0, n=1.0), rel=5e-3)
+    dev_50 = reference.capillary_heating_developing(50.0, zeta_end=0.1, n=40, n_steps=60)
+    assert np.all(np.isfinite(dev_50["local"]))
+    with pytest.raises(ValueError):
+        reference.capillary_heating_developing(1.0, zeta_end=1e-7)
+
+    # 5. SI-unit bisection precision + ellis_apparent_rate(0, alpha < 1)
+    a0_si = np.array([3.14e-10, 3.10e-10, 3.14e-10])
+    l0_si = np.array([1e-3, 1e-3, 1e-3])
+    a_out, _q = extension.newtonian_slices(6e-3, a0_si, l0_si)
+    assert float(np.sum(a0_si * l0_si / a_out)) == pytest.approx(6e-3, rel=1e-13)
+    assert float(capillary.ellis_apparent_rate(0.0, 1.0, 10.0, 0.5)) == 0.0
+    assert float(slit.ellis_apparent_rate(0.0, 1.0, 10.0, 0.5)) == 0.0
+    tau_small = float(capillary.ellis_wall_stress(1e-13, 1.0, 10.0, 2.0)[0])
+    assert capillary.ellis_apparent_rate(tau_small, 1.0, 10.0, 2.0) == pytest.approx(1e-13, rel=1e-12)
+    tau_slit_small = float(slit.ellis_wall_stress(1e-13, 1.0, 10.0, 2.0)[0])
+    assert slit.ellis_apparent_rate(tau_slit_small, 1.0, 10.0, 2.0) == pytest.approx(1e-13, rel=1e-12)
+
+    # 6. Small-t rotor.step_angle (no negative sign flip) & signals.growth_viscosity
+    ang_tiny = rotor.step_angle(1e-8, 1.0, 1.0, 1.0)
+    assert ang_tiny > 0.0 and ang_tiny == pytest.approx(0.5e-16, rel=1e-12)
+    assert float(signals.growth_viscosity(1e-17, [1.0], [1.0])) == pytest.approx(1e-17, rel=1e-12)
+
+    # 7. Large-frequency signals.maxwell_moduli (no inf/inf = NaN)
+    gm = signals.maxwell_moduli(np.array([1.0, 1e160]), [10.0], [1.0])
+    assert np.all(np.isfinite(gm)) and gm[1].real == pytest.approx(10.0, rel=1e-12)
+
+    # 8. Small-H0, small-n squeeze.power_law_thickness (no OverflowError)
+    assert squeeze.power_law_thickness(0.0, 1e-4, 0.0, 0.02, 1.0, 0.01) == pytest.approx(1e-4)
+    assert math.isfinite(squeeze.power_law_thickness(1.0, 1e-4, 10.0, 0.02, 1.0, 0.01))
+
+
+def test_v120_medium_precision_validation_broadcasting_and_coverage():
+    from rheometrics import _validation
+
+    # _validation pure-NumPy helpers
+    assert _validation.as_real_float(2, "x", positive=True) == 2.0
+    assert _validation.as_int_param(3, "n", min_value=1) == 3
+    assert _validation.as_real_array([1.0, 2.0], "a", positive=True, strictly_increasing=True).shape == (2,)
+    with pytest.raises(ValueError):
+        _validation.as_real_float(True, "x")
+    with pytest.raises(ValueError):
+        _validation.as_int_param(True, "n")
+    with pytest.raises(ValueError):
+        _validation.as_real_array([1.0, np.nan], "a")
+
+    # sliding_plate small-T image series & tiny tolerance
+    assert sliding_plate.startup_velocity(0.01, 1e-6) == pytest.approx(math.erfc(5.0), rel=1e-12)
+    assert reference.lid_bottom_torque_exact(200.0) == 0.0
+    with pytest.raises(ValueError):
+        reference.lid_bottom_torque_exact(0.0)
+
+    # Near-critical overdamped cancellation in free_twist & creep_kelvin_voigt
+    c_near = 2.0 * (1.0 + 1e-15)
+    assert float(transducer.free_twist(1.0, 1.0, 0.0, c_near, 1.0, 1.0)) == pytest.approx(
+        float(transducer.free_twist(1.0, 1.0, 0.0, 2.0, 1.0, 1.0)), rel=1e-12
+    )
+    assert float(rotor.creep_kelvin_voigt(1.0, 1.0, 1.0, c_near, 1.0)) == pytest.approx(
+        float(rotor.creep_kelvin_voigt(1.0, 1.0, 1.0, 2.0, 1.0)), rel=1e-12
+    )
+
+    # signals: edge_order=2 relaxation_from_growth, smooth _quad_moments, continuous moduli_from_relaxation
+    t_g = np.linspace(0.0, 2.0, 21)
+    g_rec = signals.relaxation_from_growth(t_g, 1.0 - np.exp(-t_g))
+    assert abs(g_rec[0] - 1.0) < 5e-3
+    g_noisy_tail = np.array([10.0, 5.0, 5.0001])
+    t_tail = np.array([0.0, 1.0, 2.0])
+    assert signals.moduli_from_relaxation(t_tail, g_noisy_tail, 1e-12)[0].real == pytest.approx(5.0001, rel=1e-4)
+
+    # compare.limits continuous when explicit default kappa=0.8 is passed
+    lim_def = compare.limits("couette", [12.5], [1e-3], 1000.0, 0.02, 0.15)
+    lim_exp = compare.limits("couette", [12.5], [1e-3], 1000.0, 0.02, 0.15, setup={"kappa": 0.8})
+    assert bool(lim_def["inertia"][0]) == bool(lim_exp["inertia"][0])
+
+    # slit side-wall exact 0.0 + array b + uniform-sign hole pressure
+    assert float(slit.newtonian_wall_stress_profile(2.0, aspect=4.0)[0]) == 0.0
+    assert capillary.pressure_drop_pressure_dependent(1e4, 10.0, np.array([0.0, 1e-8])).shape == (2,)
+    assert slit.pressure_profile(0.01, 1e5, b=np.array([0.0, 1e-8])).shape == (2,)
+    with pytest.raises(ValueError):
+        slit.normal_stress_from_hole_pressure([10.0, 20.0, 30.0], [-1.0, 1.0, 4.0])
+
+    # Zero negative-zero leaks in biaxial & couette
+    L_sq, _d_sq = biaxial.two_layer_squeeze(np.linspace(0.0, 1.0, 6), 10.0, 0.025, 0.01, 1e-4, 1e5, 1.0)
+    eps_sq = biaxial.biaxial_strain(L_sq, 0.01)
+    assert eps_sq[0] == 0.0 and not math.copysign(1.0, eps_sq[0]) < 0.0
+    assert float(couette.rate_power_law(1.0, 0.99, 1.0)) == float(couette.rate_newtonian(1.0, 0.99))
+
+    # Validation regressions
+    with pytest.raises(ValueError):
+        squeeze.power_law_index_from_squeeze([3.0, 2.0, 3.0], [1.0, 0.5, 1.0])
+    with pytest.raises(ValueError):
+        squeeze.flow_curve_from_squeeze([100.0, 100.0], 0.02, [3e-3, 2e-3, 1e-3], [1e-4, 2e-4, 3e-4])
+    with pytest.raises(ValueError):
+        couette.rate_from_data([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 0.8, method="series", terms=-1)
+    with pytest.raises(ValueError):
+        indexers.funnel_invert([1.0, 10.0], [100.0, 50.0], 1e4, 0.5, 1e-3)
+    with pytest.raises(ValueError):
+        indexers.newtonian_draw_force(1.0, np.linspace(0.0, 0.1, 11), 10.0, 1e-6, 0.1)
+    with pytest.raises(ValueError):
+        normalforce.indicated_force([0.0, np.nan, 1.0], [0.0, 1.0, 2.0], 0.1)
+    with pytest.raises(ValueError):
+        signals.low_pass([0.0, np.nan, 1.0], [0.0, 1.0, 2.0], 0.1)
+    with pytest.raises(ValueError):
+        reference.taylor_marginal(0.8, 3.13, mu=float("nan"))
+    with pytest.raises(ValueError):
+        reference.rotor_with_liquid_inertia([0.0, 1.0], lambda _t: 1.0, 1e-5, 0.03, 1e-3, 1.0, 1000.0, nodes=2)
+    with pytest.raises(ValueError):
+        rotor.smooth([], 3)
+
+    # 2-D array broadcasting across quadrature helpers
+    arr2d = np.array([[10.0, 20.0], [30.0, 40.0]])
+    assert couette.angular_velocity(arr2d, 0.8, lambda s: s).shape == (2, 2)
+    assert cone_plate.angular_velocity(arr2d, 0.1, lambda s: s).shape == (2, 2)
+    assert parallel_disks.torque(arr2d, 0.025, lambda g: g).shape == (2, 2)
+    assert capillary.apparent_rate_of_stress(arr2d, lambda s: s).shape == (2, 2)
+    assert slit.apparent_rate_of_stress(arr2d, lambda s: s).shape == (2, 2)
+    assert squeeze.force_function(arr2d, lambda g: g).shape == (2, 2)
+    assert free_surface.trough_forcing(np.array([[0.005, 0.01], [0.015, 0.02]]), 0.02, 100.0, lambda s: -s).shape == (2, 2)
+
+    # Direct coverage of previously untested public functions
+    assert float(annulus.stress_profile(1.0, 0.89)) > 0.0
+    assert falling_ball.reynolds(3e-3, 0.05, 900.0, 1.0) == pytest.approx(0.135)
+    assert falling_cylinder.reynolds(2e-3, 0.05, 900.0, 1.0) == pytest.approx(0.09)

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 (2026-12-17)
+
+Second-pass flagship polish release closing subtle numerical edge cases, aligning scientific/editorial prose and scholarly tone, tightening figure and animation aesthetics, curating the gallery, and bringing CI and companion-series parity to *Computational Rheology* trilogy standards.
+
+### Core numerics, solvers & validation (`rheometrics`)
+- **8 critical numerical & solver fixes:** Added Maxwell sample stiffness $C/\lambda$ to the RK4 stability budget in `transducer.simulate`; eliminated $O((1-\kappa)^{-2})$ cancellation in narrow-gap `falling_cylinder.velocity_profile(..., closed=True)`; replaced double-cancelling `free_surface.trough_bulge_quadratic_exact` with a cancellation-free small-$u$ series; added Newton step damping, continuation, and strict `0 < zeta_start < zeta_end` validation in `reference.py` heating solvers (`heating_numerical`, `capillary_heating_numerical`, `capillary_heating_developing`); fixed SI-unit bisection tolerance floors (`max(hi, 1e-300)`) and $\tau_w = 0$ Ellis guards (`extension`, `capillary`, `slit`, `free_surface`); eliminated small-$t$ cancellation and sign flips via Taylor series and `-np.expm1` (`rotor`, `signals`, `transducer`); fixed large-$\omega\lambda$ overflow in `signals.maxwell_moduli`; moved `squeeze.power_law_thickness` into log-space to prevent small-$H_0$/small-$n$ `OverflowError`.
+- **Precision, memory & validation hardening:** Added pure-stdlib `math.erfc` short-time image series in `sliding_plate.startup_velocity` and removed artificial `700.0` clips (`sliding_plate`, `reference`); used `_phi1` in near-critical overdamped `transducer.free_twist` and `rotor.creep_kelvin_voigt`; chunked `reference.wall_factor_numerical` to remove an 800 MB peak memory spike at $\lambda = 0.9$; eliminated the two remaining `-0.00` formatting leaks (`biaxial.two_layer_squeeze`/`biaxial_strain` and `couette.rate_power_law` at $n = 1$); fixed `compare.limits` default `kappa = 0.8` consistency; removed dead `_rk4` and unified `G = 9.80665` in `indexers.py`; added centralized pure-NumPy `rheometrics._validation` and 2-D broadcasting fixes across all 11 quadrature helpers; expanded `tests/test_regressions.py` with full regression and direct API coverage.
+
+### Notebooks, Macosko scholarly tone & reference docs
+- **Scientific & pedagogical polish:** Fixed log-log viscosity interpolation, cone-and-plate error sign (`0.5% low`), Eq. (6.5) citation, and prose/stdout alignment in Chapter 10; fixed Chapter 9 Exercise 4 (`500 N run`), Chapter 4 exact viscosity table points, Chapters 1, 5, 7, 8, 14, 15, 16, 18 precision and typography notes; cleaned raw NumPy ndarray stdout formatting across Part I; backfilled 26 verified DOIs from `docs/references.md` into chapter references; added `[Back to Chapter X]` footers to Solutions 01–06 and 13–18; upgraded all 36 Cell 1 bootstraps to walk ancestor directories and install `rheometrics[notebooks]` on Colab.
+- **Scholarly tone & reference docs:** Refined `docs/errata_check.md`, notebook prose, and `README.md` with respectful, collegial scholarly phrasing toward Professor Christopher W. Macosko's classic textbook (1994), fixed column-reference slips in `docs/errata_check.md`, and completed missing symbols and explicit SI units in `docs/notation.md`.
+
+### Publication visuals, pure-white GIFs & curated gallery
+- **Figure layout polish:** Cleared all remaining panel-label and legend touches across Chapters 1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 15, 16, 17, restored log y-axis minor ticks in Chapters 8, 9, 11, 12, replaced non-Josey fills with `COLORS["ice"]`, and upgraded three README gallery picks (`ch05_fig1.png`, `ch10_fig3.png`, `ch12_fig1.png`).
+- **Pure-white GIFs & curated `docs/images/`:** Pinned the quantized GIF white-background entry to exact `#ffffff` in `scripts/make_animations.py`, refined layout/headroom across all three animations, and streamlined `scripts/make_gallery.py` to export the exact 19 curated README PNGs verified byte-for-byte in `tests/test_notebooks.py`.
+
+### CI & flagship series parity
+- Added `isolated-numpy1` (Python 3.10 + NumPy 1.26.4 + SciPy 1.12.0), dynamic `importlib.metadata.version`, and zero-stderr notebook execution checks in `.github/workflows/tests.yml`; gated `.github/workflows/book.yml` behind a `verify` test job; added the companion Rheology & Polymer Processing series table to `README.md` and Colab/source/license links to `docs/intro.md`.
+
 ## 1.1.0 (2026-12-17)
 
 Flagship upgrade aligning `rheometry-by-computing` with the *Computational Rheology* trilogy across numerics, solver performance, visuals, notebooks, packaging, and CI.

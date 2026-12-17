@@ -113,7 +113,13 @@ def stress_controlled_correct(G_raw, F, I, omega, xi=0.0):
 def maxwell_moduli(omega, G_i, lam_i):
     """Complex modulus ``G' + i G''`` of a set of Maxwell modes."""
     w = np.asarray(omega, dtype=float)[..., None] * np.asarray(lam_i, dtype=float)
-    return np.sum(np.asarray(G_i, dtype=float) * (w**2 + 1j * w) / (1.0 + w**2), axis=-1)
+    hi = np.abs(w) > 1.0
+    w_lo = np.where(hi, 0.0, w)
+    w_hi = np.where(hi, w, 1.0)
+    inv = 1.0 / w_hi
+    frac_lo = (w_lo * w_lo + 1j * w_lo) / (1.0 + w_lo * w_lo)
+    frac_hi = (1.0 + 1j * inv) / (1.0 + inv * inv)
+    return np.sum(np.asarray(G_i, dtype=float) * np.where(hi, frac_hi, frac_lo), axis=-1)
 
 
 def relaxation_modulus(t, G_i, lam_i):
@@ -126,7 +132,7 @@ def growth_viscosity(t, G_i, lam_i):
     """``eta+(t) = sum G_i lam_i (1 - exp(-t / lam_i))``, the integral of ``G``."""
     t = np.asarray(t, dtype=float)[..., None]
     lam = np.asarray(lam_i, dtype=float)
-    return np.sum(np.asarray(G_i, dtype=float) * lam * (1.0 - np.exp(-t / lam)), axis=-1)
+    return np.sum(np.asarray(G_i, dtype=float) * lam * (-np.expm1(-t / lam)), axis=-1)
 
 
 # ---------------------------------------------------------------------------------------
@@ -134,19 +140,36 @@ def growth_viscosity(t, G_i, lam_i):
 # ---------------------------------------------------------------------------------------
 def relaxation_from_growth(t, eta_plus):
     """``G(t) = d eta+ / dt`` by second-order differences on the given (possibly non-uniform) times."""
-    return np.gradient(np.asarray(eta_plus, dtype=float), np.asarray(t, dtype=float))
+    t_arr = np.asarray(t, dtype=float)
+    eta_arr = np.asarray(eta_plus, dtype=float)
+    if (
+        t_arr.ndim != 1
+        or eta_arr.ndim != 1
+        or t_arr.size != eta_arr.size
+        or t_arr.size < 3
+        or np.any(~np.isfinite(t_arr))
+        or np.any(~np.isfinite(eta_arr))
+        or np.any(np.diff(t_arr) <= 0.0)
+    ):
+        raise ValueError("t and eta_plus must be finite 1D arrays of equal length >= 3 with strictly increasing t")
+    return np.gradient(eta_arr, t_arr, edge_order=2)
 
 
 def _quad_moments(z):
     """Evaluate ``M0(z) = int_0^1 e^{-z u} du`` and ``M1(z) = int_0^1 u e^{-z u} du`` stably."""
     z = np.asarray(z, dtype=complex)
-    small = np.abs(z) < 1e-3
+    small = np.abs(z) < 0.1
     safe = np.where(small, 1.0 + 0.0j, z)
     ez = np.exp(-safe)
     m0_exact = (1.0 - ez) / safe
     m1_exact = (1.0 - (1.0 + safe) * ez) / (safe * safe)
-    m0_taylor = 1.0 - z * (0.5 - z * (1.0 / 6.0 - z * (1.0 / 24.0 - z / 120.0)))
-    m1_taylor = 0.5 - z * (1.0 / 3.0 - z * (1.0 / 8.0 - z * (1.0 / 30.0 - z / 144.0)))
+    zs = np.where(small, z, 0.0 + 0.0j)
+    m0_taylor = 1.0 - zs * (
+        0.5 - zs * (1.0 / 6.0 - zs * (1.0 / 24.0 - zs * (1.0 / 120.0 - zs * (1.0 / 720.0 - zs * (1.0 / 5040.0 - zs / 40320.0)))))
+    )
+    m1_taylor = 0.5 - zs * (
+        1.0 / 3.0 - zs * (1.0 / 8.0 - zs * (1.0 / 30.0 - zs * (1.0 / 144.0 - zs * (1.0 / 840.0 - zs * (1.0 / 5760.0 - zs / 45360.0)))))
+    )
     return np.where(small, m0_taylor, m0_exact), np.where(small, m1_taylor, m1_exact)
 
 
@@ -178,7 +201,7 @@ def moduli_from_relaxation(t, G, omega):
         if G[-1] > 0.0 and G[-2] > G[-1]:
             rate = math.log(G[-2] / G[-1]) / dt[-1]
             total += G[-1] * e[-1] / (rate + 1j * w)
-        elif G[-1] > 0.0 and G[-2] == G[-1]:
+        elif G[-1] > 0.0 and G[-2] <= G[-1]:
             total += G[-1] * e[-1] / (1j * w)
         out.append(1j * w * total)
     return np.array(out)
@@ -209,8 +232,18 @@ def low_pass(t, signal, tau, start=None):
         raise ValueError("tau must be finite and non-negative")
     t = np.asarray(t, dtype=float)
     y = np.asarray(signal, dtype=float)
-    if t.ndim != 1 or y.ndim != 1 or t.size != y.size or t.size < 2 or np.any(np.diff(t) <= 0.0):
-        raise ValueError("t and signal must be 1D arrays of equal length >= 2 with strictly increasing t")
+    if (
+        t.ndim != 1
+        or y.ndim != 1
+        or t.size != y.size
+        or t.size < 2
+        or np.any(~np.isfinite(t))
+        or np.any(~np.isfinite(y))
+        or np.any(np.diff(t) <= 0.0)
+    ):
+        raise ValueError("t and signal must be finite 1D arrays of equal length >= 2 with strictly increasing t")
+    if start is not None and not math.isfinite(float(start)):
+        raise ValueError("start must be finite")
     out = np.empty_like(y)
     out[0] = y[0] if start is None else start
     if tau == 0.0:

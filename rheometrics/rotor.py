@@ -15,6 +15,8 @@ import math
 
 import numpy as np
 
+from .extension import _phi1
+
 
 # ---------------------------------------------------------------------------------------
 # Geometry: sample torque = stiffness_factor * G * angle = stiffness_factor * eta * angular velocity
@@ -39,14 +41,21 @@ def inertia_time(I, b):
 # ---------------------------------------------------------------------------------------
 def step_velocity(t, M, b, I):
     """Angular velocity after a step of the torque, ``(M / b)(1 - exp(-t / t_I))``."""
-    return M / b * (1.0 - np.exp(-np.asarray(t, dtype=float) * b / I))
+    return M / b * (-np.expm1(-np.asarray(t, dtype=float) * b / I))
 
 
 def step_angle(t, M, b, I):
     """Angle after a step of the torque, ``(M / b)[t - t_I (1 - exp(-t / t_I))]``."""
-    t = np.asarray(t, dtype=float)
+    t_arr = np.asarray(t, dtype=float)
     ti = I / b
-    return M / b * (t - ti * (1.0 - np.exp(-t / ti)))
+    x = t_arr / ti
+    small = np.abs(x) < 1e-3
+    xs = np.where(small, x, 0.0)
+    taylor = ti * xs * xs * (0.5 - xs * (1.0 / 6.0 - xs * (1.0 / 24.0 - xs / 120.0)))
+    safe_x = np.where(small, 1.0, x)
+    exact = ti * (safe_x + np.expm1(-safe_x))
+    out = (M / b) * np.where(small, taylor, exact)
+    return out if np.ndim(t) else float(out)
 
 
 def ramp_velocity(t, slope, b, I):
@@ -86,8 +95,12 @@ def corrected_torque(t, angle, motor_torque, I, xi=0.0):
 
 def smooth(y, points):
     """Moving average over an odd number of points, with the ends held."""
-    m = max(int(points) | 1, 1)
+    if isinstance(points, (bool, np.bool_)) or not isinstance(points, (int, np.integer)) or int(points) < 1:
+        raise ValueError("points must be a positive integer")
     y = np.asarray(y, dtype=float)
+    if y.ndim != 1 or y.size == 0:
+        raise ValueError("y must be a non-empty 1D array")
+    m = int(points) | 1
     pad = np.concatenate((np.full(m // 2, y[0]), y, np.full(m // 2, y[-1])))
     return np.convolve(pad, np.ones(m) / m, mode="valid")
 
@@ -112,7 +125,7 @@ def creep_kelvin_voigt(t, M, k, b, I):
         return M / k * (1.0 - np.exp(-a * t) * (1.0 + a * t))
     s2 = -a - s
     s1 = (k / I) / s2                                # rationalized to avoid cancellation when a^2 >> k/I
-    return M / k * (1.0 - (s2 * np.exp(s1 * t) - s1 * np.exp(s2 * t)) / (s2 - s1))
+    return M / k * (1.0 - np.exp(s1 * t) * (1.0 - s1 * t * _phi1((s1 - s2) * t)))
 
 
 def ringing_moduli(omega_star, decrement, I, factor):
@@ -133,6 +146,8 @@ def measure_ringing(t, angle, final=None):
     """
     t = np.asarray(t, dtype=float)
     y = np.asarray(angle, dtype=float)
+    if t.ndim != 1 or y.ndim != 1 or t.size != y.size or t.size < 5 or np.any(~np.isfinite(t)) or np.any(~np.isfinite(y)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t and angle must be finite 1D arrays of equal length >= 5 with strictly increasing t")
     if final is None:
         final = float(np.mean(y[-max(y.size // 10, 1):]))
     d = y - final
@@ -142,10 +157,16 @@ def measure_ringing(t, angle, final=None):
         dl = d[i] - d[i - 1]
         dr = d[i + 1] - d[i]
         if dl * dr < 0.0:
-            den = d[i - 1] - 2.0 * d[i] + d[i + 1]
-            shift = 0.5 * (d[i - 1] - d[i + 1]) / den
-            times.append(t[i] + shift * (t[i + 1] - t[i]))
-            values.append(abs(d[i] - 0.25 * (d[i - 1] - d[i + 1]) * shift))
+            # Exact vertex of the quadratic through (t[i-1], d[i-1]), (t[i], d[i]), (t[i+1], d[i+1])
+            h1 = t[i] - t[i - 1]
+            h2 = t[i + 1] - t[i]
+            s1 = dl / h1
+            s2 = dr / h2
+            a_quad = (s2 - s1) / (h1 + h2)
+            b_quad = (s1 * h2 + s2 * h1) / (h1 + h2)
+            dt_v = -0.5 * b_quad / a_quad
+            times.append(t[i] + dt_v)
+            values.append(abs(d[i] + 0.5 * b_quad * dt_v))
         elif dr == 0.0 and dl != 0.0 and i + 2 < d.size and dl * (d[i + 2] - d[i + 1]) < 0.0:
             times.append(0.5 * (t[i] + t[i + 1]))
             values.append(abs(d[i]))
@@ -156,6 +177,8 @@ def measure_ringing(t, angle, final=None):
     if len(times) < 3:
         raise ValueError("fewer than three extrema: the curve does not ring")
     times, values = np.array(times), np.array(values)
+    if np.any(values <= 0.0):
+        raise ValueError("zero extremum amplitude: logarithmic decrement is undefined")
     half_period = float(np.mean(np.diff(times)))
     decrement = 2.0 * float(np.mean(np.log(values[:-1] / values[1:])))
     return math.pi / half_period, decrement

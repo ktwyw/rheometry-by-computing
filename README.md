@@ -34,7 +34,7 @@ Or browse all 36 executed notebooks directly on the [live Jupyter Book site](htt
 
 ## Status
 
-Complete (release `1.1.0`): all 18 chapter notebooks and 18 worked-solution notebooks (72 exercises) are executed in fresh kernels at 180 DPI and verified against independent analytical, numerical Stokes, finite-difference, finite-volume, sparse 2-D Reynolds, and Monte Carlo checks.
+Complete (release `1.2.0`): all 18 chapter notebooks and 18 worked-solution notebooks (72 exercises) are executed in fresh kernels at 180 DPI and verified against independent analytical, numerical Stokes, finite-difference, finite-volume, sparse 2-D Reynolds, and Monte Carlo checks.
 
 ## What the checks show
 
@@ -44,11 +44,11 @@ Complete (release `1.1.0`): all 18 chapter notebooks and 18 worked-solution note
 
 | Check | Model / Formula | Independent Reference | Agreement |
 |---|---|---|---|
-| Ch. 1: falling ball | Haberman–Sayre Eq. (1.12); exact Faddeeva start-up Eq. (1.21) | axisymmetric Stokes MFS; fixed Talbot Laplace inversion | ≤ 0.02% for $\lambda \le 0.3$ (cutoff λ ≤ 0.5); $1.5\times 10^{-8}$ start-up |
+| Ch. 1: falling ball | Haberman–Sayre Eq. (1.12); exact Faddeeva start-up Eq. (1.21) | axisymmetric Stokes MFS; fixed Talbot Laplace inversion | ≤ 0.02% for $\lambda \le 0.3$ (cutoff λ ≤ 0.5); $1.6\times 10^{-8}$ start-up |
 | Ch. 2: sliding plate & needle | Fourier start-up Eq. (2.6); long-cylinder drag Eq. (2.26) | image sum & FD; axisymmetric Stokes MFS for finite needles | $4\times 10^{-16}$ start-up; drag/length within 0.01%; end $+1.33~d$ at $\kappa=0.12$ |
 | Ch. 3: concentric cylinders | Krieger–Elrod Eq. (3.13) & sum Eq. (3.12); flat-bottom bob | synthetic Ellis round trip; 2-D swirling FD vs Bessel series | sum within 0.4% (O(h²)); deep-cup end $0.21~R_i$ at $\kappa=0.8$ |
 | Ch. 4: Couette limits | Taylor stability; eccentric lubrication; exact heating Eq. (4.16) | thermal convection limit $1707.76$; 2-D Stokes; tridiagonal Newton | $1707.76$ exact; narrow-gap $\mathrm{Ta}_c = 1695$; heating $1.4\times 10^{-6}$ |
-| Ch. 5: cone and plate | exact angle function Eq. (5.7); inertial secondary flow Eq. (5.12) | Gauss quadratures; finite-difference secondary-flow solver | $10^{-13}$ angle function; $5\times 10^{-6}$ (O(h²)) inertial thrust $0.075\pi\rho\Omega^2 R^4$ |
+| Ch. 5: cone and plate | exact angle function Eq. (5.7); inertial secondary flow Eq. (5.12) | Gauss quadratures; finite-difference secondary-flow solver | $2.3\times 10^{-13}$ angle function; $5\times 10^{-6}$ (O(h²)) inertial thrust $0.075\pi\rho\Omega^2 R^4$ |
 | Ch. 6: parallel disks | rim-stress slope Eq. (6.4) & $0.76~\dot\gamma_R$; drowned rim | synthetic Ellis round trip; 2-D swirling FD with extrapolation | slope 0.08% (O(h²)); single point 1.2%; extra radius $0.44~h$ |
 | Ch. 7: capillary | Weissenberg–Rabinowitsch; Bagley/Mooney; developed heating | closed-form Ellis melt; finite volumes & Graetz–Nahme marching | slope 0.09%; developed heating $2\times 10^{-5}$; realistic die $\sim\frac{1}{3}$ developed loss |
 | Ch. 8: slit rheometer | lost width $c(n)H$; exponential $p(\ell)$ & exit pressure | rectangular-duct series (n = 1) & power-law FV; noisy synthetic profiles | FV $2\times 10^{-4}$ (O(h²)); $c = 0.63, 1.00, 1.55$ (n = 1, 0.5, 0.3) |
@@ -63,7 +63,7 @@ Complete (release `1.1.0`): all 18 chapter notebooks and 18 worked-solution note
 | Ch. 17: rotor inertia | Newtonian loop & $I\ddot\theta$ cure; creep ringing moduli | closed step/ramp/ringing; coupled liquid-inertia diffusion PDE | ringing recovers $G' = 50.00~\mathrm{Pa}$; liquid adds $I_f/3$ within 0.02% |
 | Ch. 18: signals to $G', G''$ | $N$-cycle correlation; compliance/inertia cures; $G(t)\leftrightarrow G^\ast(\omega)$ | Monte Carlo noise; Ch. 15 & 17 time-domain runs; 4-mode Maxwell | phase scatter $s\sqrt{2/n}$ (6%); corrected $G^\ast$ within $2\times 10^{-5}$; transform $7\times 10^{-5}$ |
 
-Statements from Macosko (1994) that required sign, factor, or domain corrections are catalogued in [docs/errata_check.md](docs/errata_check.md).
+Independent derivations and numerical checks of selected statements from Macosko (1994) are catalogued in [docs/errata_check.md](docs/errata_check.md).
 
 ## Physics in motion
 
@@ -71,7 +71,7 @@ Statements from Macosko (1994) that required sign, factor, or domain corrections
 <a href="docs/images/falling_ball_basset.gif"><img src="docs/images/falling_ball_basset.gif" width="820" alt="Falling steel sphere comparing added-mass start-up against exact Basset history force and growing vorticity diffusion halo"></a>
 </p>
 
-<p align="center"><em>Part I (Chapter 1): a 2 mm steel sphere released in viscous oil (η = 50 mPa·s) lags far behind exponential added-mass start-up because diffusing vorticity (warm halo, left) drives an algebraic t<sup>−1/2</sup> Basset history force (<code>ref.basset_exact</code>), leaving an +8.4% early-read viscosity bias even at t = 30τ (right) (<code>scripts/make_animations.py</code>).</em></p>
+<p align="center"><em>Part I (Chapter 1): a 2 mm steel sphere released in viscous oil (η = 50 mPa·s) lags far behind exponential added-mass start-up because diffusing vorticity (warm halo, left) drives an algebraic t<sup>−1/2</sup> Basset history force (<code>ref.basset_exact</code>), leaving a +8.4% early-read viscosity bias even at t = 30τ (right) (<code>scripts/make_animations.py</code>).</em></p>
 
 <p align="center">
 <a href="docs/images/filament_necking_hardening.gif"><img src="docs/images/filament_necking_hardening.gif" width="820" alt="2D axisymmetric 1 percent defect filament stretching from Hencky strain 0 to 5.5 showing Newtonian pinch-off versus UCM Maxwell strain-hardening arrest"></a>
@@ -81,20 +81,20 @@ Statements from Macosko (1994) that required sign, factor, or domain corrections
 
 ## Gallery
 
-All gallery panels are extracted directly from the executed 180-DPI chapter notebooks (`scripts/make_gallery.py`, one representative figure per chapter; all 37 PNGs live in [`docs/images/`](docs/images)).
+All gallery panels are extracted directly from the executed 180-DPI chapter notebooks (`scripts/make_gallery.py`, one representative figure per chapter; all 19 curated gallery PNGs live in [`docs/images/`](docs/images)).
 
 <table align="center">
 <tbody>
 <tr>
   <td align="center"><a href="docs/images/ch01_fig2.png"><img src="docs/images/ch01_fig2.png" width="400" alt="Ch. 1 falling-ball start-up and ball-diameter error budget"></a><br><sub>Ch. 1: falling-ball Basset start-up &amp; error budget</sub></td>
-  <td align="center"><a href="docs/images/ch02_fig2.png"><img src="docs/images/ch02_fig2.png" width="400" alt="Ch. 2 falling cylinder velocity profile and needle end correction"></a><br><sub>Ch. 2: falling cylinder &amp; needle end correction</sub></td>
+  <td align="center"><a href="docs/images/ch02_fig2.png"><img src="docs/images/ch02_fig2.png" width="400" alt="Ch. 2 falling-cylinder velocity profile and drag coefficient"></a><br><sub>Ch. 2: falling-cylinder profile &amp; drag coefficient</sub></td>
 </tr>
 <tr>
   <td align="center"><a href="docs/images/ch03_fig1.png"><img src="docs/images/ch03_fig1.png" width="400" alt="Ch. 3 Couette bob shear-rate reductions on an Ellis liquid"></a><br><sub>Ch. 3: Couette wide-gap shear-rate reductions</sub></td>
   <td align="center"><a href="docs/images/ch04_fig1.png"><img src="docs/images/ch04_fig1.png" width="400" alt="Ch. 4 Taylor vortex critical threshold and eccentric Couette torques"></a><br><sub>Ch. 4: Taylor vortex onset &amp; cylinder eccentricity</sub></td>
 </tr>
 <tr>
-  <td align="center"><a href="docs/images/ch05_fig2.png"><img src="docs/images/ch05_fig2.png" width="400" alt="Ch. 5 cone-and-plate inertial thrust and gap-setting error"></a><br><sub>Ch. 5: cone-and-plate inertial <i>N</i><sub>1</sub> &amp; gap offset</sub></td>
+  <td align="center"><a href="docs/images/ch05_fig1.png"><img src="docs/images/ch05_fig1.png" width="400" alt="Ch. 5 cone-and-plate finite-angle deviations and inertial secondary recirculation profile"></a><br><sub>Ch. 5: cone-and-plate angle deviations &amp; secondary flow</sub></td>
   <td align="center"><a href="docs/images/ch06_fig1.png"><img src="docs/images/ch06_fig1.png" width="400" alt="Ch. 6 parallel-disk rim reduction and two-gap wall slip"></a><br><sub>Ch. 6: parallel-disk rim stress &amp; wall slip</sub></td>
 </tr>
 <tr>
@@ -103,11 +103,11 @@ All gallery panels are extracted directly from the executed 180-DPI chapter note
 </tr>
 <tr>
   <td align="center"><a href="docs/images/ch09_fig2.png"><img src="docs/images/ch09_fig2.png" width="400" alt="Ch. 9 squeezing flow gap thinning and recovered Ellis flow curve"></a><br><sub>Ch. 9: squeezing flow &amp; flow-curve inversion</sub></td>
-  <td align="center"><a href="docs/images/ch10_fig1.png"><img src="docs/images/ch10_fig1.png" width="400" alt="Ch. 10 Newtonian reduction biases across six shear geometries"></a><br><sub>Ch. 10: six shear rheometers compared on one melt</sub></td>
+  <td align="center"><a href="docs/images/ch10_fig3.png"><img src="docs/images/ch10_fig3.png" width="400" alt="Ch. 10 six shear rheometers collapsing onto one flow curve across five decades"></a><br><sub>Ch. 10: six shear rheometers collapsed onto one curve</sub></td>
 </tr>
 <tr>
   <td align="center"><a href="docs/images/ch11_fig1.png"><img src="docs/images/ch11_fig1.png" width="400" alt="Ch. 11 tilted trough bulge and N2 recovery with surface tension"></a><br><sub>Ch. 11: tilted-trough bulge &amp; <i>N</i><sub>2</sub> recovery</sub></td>
-  <td align="center"><a href="docs/images/ch12_fig2.png"><img src="docs/images/ch12_fig2.png" width="400" alt="Ch. 12 filament defect growth across Weissenberg numbers"></a><br><sub>Ch. 12: filament necking &amp; strain-hardening arrest</sub></td>
+  <td align="center"><a href="docs/images/ch12_fig1.png"><img src="docs/images/ch12_fig1.png" width="400" alt="Ch. 12 uniaxial UCM extensional viscosity growth and coil-stretch divergence"></a><br><sub>Ch. 12: UCM extensional growth &amp; coil-stretch onset</sub></td>
 </tr>
 <tr>
   <td align="center"><a href="docs/images/ch13_fig2.png"><img src="docs/images/ch13_fig2.png" width="400" alt="Ch. 13 lubricated squeezing creep and loss of lubrication"></a><br><sub>Ch. 13: lubricated squeezing &amp; film breakdown</sub></td>
@@ -213,18 +213,22 @@ notebooks/part1..4/   18 executed chapter notebooks (180 DPI, Colab-ready)
 solutions/part1..4/   18 executed worked-solution notebooks (72 exercises)
 tests/                pytest chapter, regression, pure-NumPy isolation, and notebook hygiene suites
 scripts/              180-DPI gallery extractor (make_gallery.py) & 3-GIF generator (make_animations.py)
-docs/                 MyST intro, notation dictionary, Macosko errata checks, verified references, images
+docs/                 MyST intro, notation dictionary, independent checks of Macosko (1994), verified references, images
 .github/workflows/    3-OS x Python 3.10-3.14 CI, pure-NumPy wheel/sdist gates, lint, notebooks & Pages
 myst.yml              Jupyter Book 2 configuration
 ```
 
 ## Companion books
 
-**The Computational Rheology Trilogy**
+**Rheology & Polymer Fluid Mechanics Series**
 
-- [computational-rheology-fundamentals](https://github.com/ktwyw/computational-rheology-fundamentals): Volume I — constitutive laws, channel flows, linear viscoelastic memory, Prony identifiability, and inverse checks.
-- [computational-rheology-applied](https://github.com/ktwyw/computational-rheology-applied): Volume II — frame-indifferent tensor models, Brownian dynamics, shear banding, yield-stress ADMM, log-conformation viscoelastic flow, and suspensions.
-- [computational-rheology-advanced](https://github.com/ktwyw/computational-rheology-advanced): Volume III — viscoelastic PDEs, mixed & spectral elements, curvilinear benchmarks, and mesoscopic melts.
+| Repository | Focus |
+|---|---|
+| [computational-rheology-fundamentals](https://github.com/ktwyw/computational-rheology-fundamentals) | *Computational Rheology Trilogy, Vol. I* — constitutive laws, channel flows, linear viscoelastic memory, Prony identifiability, and inverse checks |
+| [computational-rheology-applied](https://github.com/ktwyw/computational-rheology-applied) | *Computational Rheology Trilogy, Vol. II* — frame-indifferent tensor models, Brownian dynamics, shear banding, yield-stress ADMM, log-conformation viscoelastic flow, and suspensions |
+| [computational-rheology-advanced](https://github.com/ktwyw/computational-rheology-advanced) | *Computational Rheology Trilogy, Vol. III* — viscoelastic PDEs, mixed & spectral elements, curvilinear benchmarks, and mesoscopic melts |
+| **rheometry-by-computing** *(this repo)* | Rheological measurement, working equations, corrections, instrument dynamics, and signal analysis across 18 chapters (following Macosko, 1994) |
+| [dpl](https://github.com/ktwyw/dpl) | Computational companion to *Dynamics of Polymeric Liquids* (Bird, Armstrong & Hassager) |
 
 **Polymer processing & scientific computing companions**
 
@@ -262,7 +266,7 @@ If you use this book or `rheometrics` in teaching or research, please cite it us
 @software{wang2026rheometry,
   author  = {Wang, Yanwei},
   title   = {Rheometry by Computing},
-  version = {1.1.0},
+  version = {1.2.0},
   year    = {2026},
   url     = {https://github.com/ktwyw/rheometry-by-computing}
 }

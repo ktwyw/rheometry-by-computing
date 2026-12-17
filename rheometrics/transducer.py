@@ -16,6 +16,8 @@ import math
 
 import numpy as np
 
+from .extension import _phi1
+
 
 # ---------------------------------------------------------------------------------------
 # Coupling of a cone-and-plate sample
@@ -66,8 +68,7 @@ def free_twist(t, theta0, rate0, c, K, I):
     s = math.sqrt(disc)
     s2 = -a - s
     s1 = (K / I) / s2                                # rationalized to avoid cancellation when a^2 >> K/I
-    b1 = (rate0 - s2 * theta0) / (s1 - s2)
-    return b1 * np.exp(s1 * t) + (theta0 - b1) * np.exp(s2 * t)
+    return np.exp(s1 * t) * (theta0 + (rate0 - s1 * theta0) * t * _phi1((s1 - s2) * t))
 
 
 def settling_time(c, K, I, fraction=0.01):
@@ -100,7 +101,7 @@ def maxwell_relaxation_apparent(t, G, lam, kappa):
 
 def maxwell_growth_apparent(t, eta, lam, kappa):
     """Indicated stress-growth viscosity of a Maxwell sample at the start of steady shear: ``eta (1 - exp(-t / (lam (1 + kappa))))``."""
-    return eta * (1.0 - np.exp(-np.asarray(t, dtype=float) / (lam * (1.0 + kappa))))
+    return eta * (-np.expm1(-np.asarray(t, dtype=float) / (lam * (1.0 + kappa))))
 
 
 # ---------------------------------------------------------------------------------------
@@ -121,13 +122,14 @@ def simulate(t, drive_rate, K, I, C, lam=0.0, C_solvent=0.0, xi=0.0, theta0=0.0,
         raise ValueError("t must be finite and strictly increasing with at least two points")
     if not (math.isfinite(I) and I > 0.0 and math.isfinite(K) and K >= 0.0 and substeps >= 1):
         raise ValueError("I must be positive, K non-negative and substeps >= 1")
-    if lam < 0.0:
-        raise ValueError("lam must be non-negative")
+    if not (math.isfinite(lam) and lam >= 0.0):
+        raise ValueError("lam must be finite and non-negative")
     newtonian = lam == 0.0
     c_fast = float(C_solvent + (C if newtonian else 0.0))
     inv_I = 1.0 / I
     inv_lam = 0.0 if newtonian else 1.0 / lam
-    max_rate = max(math.sqrt(K * inv_I), (c_fast + xi) * inv_I, inv_lam)
+    k_eff = float(K) + (0.0 if newtonian else float(C) * inv_lam)
+    max_rate = max(math.sqrt(max(k_eff, 0.0) * inv_I), (c_fast + xi) * inv_I, inv_lam)
 
     theta = float(theta0)
     omega = float(rate0)
@@ -140,7 +142,7 @@ def simulate(t, drive_rate, K, I, C, lam=0.0, C_solvent=0.0, xi=0.0, theta0=0.0,
 
     for k in range(n - 1):
         dt = float(t[k + 1] - t[k])
-        n_sub = max(int(substeps), math.ceil(dt * max_rate))
+        n_sub = max(int(substeps), math.ceil(4.0 * dt * max_rate))
         h = dt / n_sub
         h2 = 0.5 * h
         h6 = h / 6.0

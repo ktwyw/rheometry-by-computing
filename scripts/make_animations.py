@@ -42,7 +42,6 @@ from rheometrics import rotor as ro
 from rheometrics.plotting import COLORS, JOSEY_CMAP, use_style
 
 OUT_DIR = ROOT / "docs" / "images"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _fig_to_pil(fig) -> Image.Image:
@@ -68,6 +67,13 @@ def _save_gif(
         strip.paste(frames[int(idx)], (0, k * h))
     master_pal = strip.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     quantized = [f.quantize(palette=master_pal, dither=Image.Dither.NONE) for f in all_frames]
+    # Pin the exact palette index used by pure-white background pixels to #ffffff
+    # (Pillow's 5-bit quantize lookup can map (255,255,255) to a near-white bin like 253,252,252)
+    pal = list(quantized[0].getpalette())
+    bg_idx = quantized[0].getpixel((0, 0))
+    pal[3 * bg_idx : 3 * bg_idx + 3] = [255, 255, 255]
+    for q in quantized:
+        q.putpalette(pal)
     quantized[0].save(
         path,
         save_all=True,
@@ -152,11 +158,11 @@ def make_rotor_inertia_ringing() -> None:
         ax.plot(rate_ref, eta_oil * rate_ref, ":", color="0.55", lw=1.1, label=r"true Newtonian ($5\,\mathrm{mPa\cdot s}$)")
         # Ghost full raw loop so viewer sees the envelope
         ax.plot(rate_rim, tau_raw, "-", color=COLORS["crimson"], lw=0.7, alpha=0.18)
-        # Active raw trace up to frame
+        # Active raw trace up to frame (keep legend text constant across frames)
         if il <= i_mid:
-            ax.plot(rate_rim[: il + 1], tau_raw[: il + 1], "-", color=COLORS["crimson"], lw=2.0, label="raw motor stress (up)")
+            ax.plot(rate_rim[: il + 1], tau_raw[: il + 1], "-", color=COLORS["crimson"], lw=2.0, label="raw motor stress (up/down)")
         else:
-            ax.plot(rate_rim[: i_mid + 1], tau_raw[: i_mid + 1], "-", color=COLORS["crimson"], lw=2.0, label="raw motor stress (loop)")
+            ax.plot(rate_rim[: i_mid + 1], tau_raw[: i_mid + 1], "-", color=COLORS["crimson"], lw=2.0, label="raw motor stress (up/down)")
             ax.plot(rate_rim[i_mid : il + 1], tau_raw[i_mid : il + 1], "--", color=COLORS["coral"], lw=2.0)
             # Fill hysteresis area swept so far
             r_dn = rate_rim[i_mid : il + 1]
@@ -174,29 +180,30 @@ def make_rotor_inertia_ringing() -> None:
         pill_col = COLORS["crimson"] if abs(eta_app - 5.0) > 0.4 else COLORS["cobalt"]
         ax.text(
             0.97,
-            0.07,
+            0.04,
             f"$t = {t_loop[il]:4.1f}$ s ({branch_txt})\n"
-            f"raw $\\eta_a = {eta_app:4.2f}$ mPa$\\cdot$s  |  corr. $5.00$",
+            f"raw $\\eta_a = {eta_app:4.2f}$ | corr. $5.00$ mPa$\\cdot$s",
             transform=ax.transAxes,
             ha="right",
             va="bottom",
-            fontsize=7.8,
+            fontsize=7.3,
             color=pill_col,
-            bbox={"boxstyle": "round,pad=0.3", "facecolor": "white", "edgecolor": pill_col, "alpha": 0.92, "lw": 0.9},
+            bbox={"boxstyle": "round,pad=0.26", "facecolor": "white", "edgecolor": pill_col, "alpha": 0.94, "lw": 0.9},
         )
         ax.set(
             title=f"Newtonian oil looks thixotropic ($t_I = {t_I:.2f}$ s)",
             xlabel=r"rim shear rate $\dot\gamma$ (s$^{-1}$)",
             ylabel=r"rim shear stress $\tau$ (Pa)",
             xlim=(-15, 820),
-            ylim=(-0.15, 4.35),
+            ylim=(-0.45, 4.75),
         )
-        ax.legend(loc="upper left", fontsize=7.6)
-        ax.text(0.97, 0.95, "(a)", transform=ax.transAxes, ha="right", va="top", fontweight="bold", fontsize=9.5)
+        ax.set_yticks([0.0, 1.0, 2.0, 3.0, 4.0])
+        ax.legend(loc="upper left", fontsize=7.5)
+        ax.text(0.97, 0.96, "(a)", transform=ax.transAxes, ha="right", va="top", fontweight="bold", fontsize=9.5)
 
         # ---- Right panel: Viscoelastic creep ringing
         bx.axhline(1.0, color="0.55", lw=1.0, ls=":", label=r"equilibrium $\gamma_\infty = \tau_0 / G'$")
-        bx.plot(t_ring, env_hi, "--", color=COLORS["plum"], lw=1.0, alpha=0.65, label=r"envelope $1 \pm e^{-at}$")
+        bx.plot(t_ring, env_hi, "--", color=COLORS["plum"], lw=1.0, alpha=0.65, label=r"damped envelope $\propto e^{-at}$")
         bx.plot(t_ring, env_lo, "--", color=COLORS["plum"], lw=1.0, alpha=0.65)
         bx.plot(t_ring, norm_strain, "-", color=COLORS["cobalt"], lw=0.7, alpha=0.18)
         bx.plot(t_ring[: ir + 1], norm_strain[: ir + 1], "-", color=COLORS["cobalt"], lw=2.0, label="rotor creep ringing")
@@ -235,7 +242,7 @@ def make_rotor_inertia_ringing() -> None:
             xlabel="time $t$ (s)",
             ylabel=r"normalized strain $\gamma(t) / \gamma_\infty$",
             xlim=(0.0, 1.4),
-            ylim=(0.0, 1.95),
+            ylim=(0.0, 2.08),
         )
         bx.legend(loc="upper right", fontsize=7.6)
         bx.text(0.14, 0.95, "(b)", transform=bx.transAxes, ha="left", va="top", fontweight="bold", fontsize=9.5)
@@ -285,6 +292,7 @@ def make_falling_ball_basset() -> None:
 
     frames: list[Image.Image] = []
     z_max_mm = z_am[-1] * 1.06
+    z_top_mm = -0.18 * z_max_mm
     x_left, x_right = -0.52, 0.52
     r_ball_x = 0.14
     r_ball_z = z_max_mm * 0.032
@@ -309,11 +317,12 @@ def make_falling_ball_basset() -> None:
         halo_rz = r_ball_z + 0.85 * delta_mm
         dist2 = ((GX - x_right) / halo_rx) ** 2 + ((GZ - zb) / halo_rz) ** 2
         vort_field = np.exp(-1.15 * dist2) * (0.45 + 0.55 * (1.0 - ub))
-        # Soft ice-blue fluid background with warm Josey 2024 halo on the right lane
+        # Soft ice-blue fluid background with warm Josey 2024 halo on the right lane (liquid starts at z = 0)
         vort_field = np.where(GX > 0.0, 0.50 + 0.50 * vort_field, 0.46)
         ax.pcolormesh(GX, GZ, vort_field, cmap=JOSEY_CMAP, vmin=0.0, vmax=1.0, shading="gouraud")
 
-        # Divider and tube walls
+        # Release surface line (z = 0), divider and tube walls
+        ax.axhline(0.0, color=COLORS["cobalt"], ls="--", lw=0.9, alpha=0.65)
         ax.axvline(0.0, color="0.55", ls=":", lw=0.9)
         ax.axvline(-1.15, color="#30343f", lw=2.0)
         ax.axvline(1.15, color="#30343f", lw=2.0)
@@ -325,9 +334,9 @@ def make_falling_ball_basset() -> None:
         ax.scatter([x_left], [za], s=185, color=COLORS["cobalt"], edgecolor="#1d2538", lw=1.1, zorder=6)
         ax.scatter([x_right], [zb], s=185, color=COLORS["crimson"], edgecolor="#2b1218", lw=1.1, zorder=6)
 
-        # Lane headers inside top (high-contrast pill on light fluid background)
-        ax.text(x_left, z_max_mm * 0.04, "added mass\nonly", ha="center", va="top", fontsize=7.8, color=COLORS["cobalt"], fontweight="bold")
-        ax.text(x_right, z_max_mm * 0.04, "exact Basset\n+ halo", ha="center", va="top", fontsize=7.8, color=COLORS["crimson"], fontweight="bold")
+        # Lane headers in clean headroom above z = 0 (spheres never clip or cross text)
+        ax.text(x_left, 0.54 * z_top_mm, "added mass\nonly", ha="center", va="center", fontsize=7.6, color=COLORS["cobalt"], fontweight="bold")
+        ax.text(x_right, 0.54 * z_top_mm, "exact Basset\n+ halo", ha="center", va="center", fontsize=7.6, color=COLORS["crimson"], fontweight="bold")
 
         # Lag bracket with clean pill label placed in the left lane clear of the red ball
         if za - zb > 2.5:
@@ -352,8 +361,9 @@ def make_falling_ball_basset() -> None:
             title=f"Falling steel ball ($d = 2$ mm, $t/\\tau = {t_star:4.1f}$)",
             ylabel="distance fallen $z$ (mm)",
             xlim=(-1.2, 1.2),
-            ylim=(z_max_mm, 0.0),
+            ylim=(z_max_mm, z_top_mm),
         )
+        ax.set_yticks([yt for yt in ax.get_yticks() if 0.0 <= yt <= z_max_mm])
         ax.set_xticks([])
         ax.text(0.04, 0.05, "(a)", transform=ax.transAxes, ha="left", va="bottom", fontweight="bold", fontsize=9.5)
 
@@ -375,10 +385,11 @@ def make_falling_ball_basset() -> None:
         bx.plot(t_star, ub, "o", color=COLORS["crimson"], ms=6.0, zorder=6)
 
         bias_pct = 100.0 * (1.0 / max(ub, 1e-4) - 1.0)
+        bias_txt = "> 999%" if bias_pct > 999.0 else f"+{bias_pct:.1f}%"
         pill_txt = (
             f"$t/\\tau = {t_star:4.1f}$  ($t = {ti * 1e3:5.1f}$ ms)\n"
             f"$U/U_S$: {ub:.3f} (Basset) vs {ua:.3f} (exp.)\n"
-            f"early-read $\\eta$ bias: $+{min(bias_pct, 999.0):.1f}$%"
+            f"early-read $\\eta$ bias: {bias_txt}"
         )
         bx.text(
             0.97,
@@ -521,7 +532,7 @@ def make_filament_necking_hardening() -> None:
 
         # ---- Right panel: A_min / A_max vs Hencky strain across Wi
         bx.axvline(eps_break, color="0.45", ls=":", lw=1.0)
-        bx.text(eps_break - 0.10, 0.14, r"$\varepsilon_b = \ln(1/a)$", ha="right", va="bottom", fontsize=7.5, color="0.35")
+        bx.text(eps_break - 0.08, 0.73, r"$\varepsilon_b = \ln(1/a)$", ha="right", va="center", fontsize=7.5, color="0.35")
 
         curves = [
             ("Newtonian ($\\mathrm{Wi}=0$)", min_ratio_newt, COLORS["crimson"], "-"),
@@ -563,6 +574,7 @@ def make_filament_necking_hardening() -> None:
 
 
 def main() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     make_rotor_inertia_ringing()
     make_falling_ball_basset()
     make_filament_necking_hardening()

@@ -18,22 +18,7 @@ import math
 import numpy as np
 
 from .extension import _phi1
-
-
-def _rk4(rhs, y0, x, substeps):
-    y = np.array(y0, dtype=float)
-    out = [y.copy()]
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        for k in range(len(x) - 1):
-            h = (x[k + 1] - x[k]) / substeps
-            for _ in range(substeps):
-                k1 = rhs(y)
-                k2 = rhs(y + 0.5 * h * k1)
-                k3 = rhs(y + 0.5 * h * k2)
-                k4 = rhs(y + h * k3)
-                y = y + h * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
-            out.append(y.copy())
-    return np.array(out)
+from .falling_ball import G as G_ACC
 
 
 # ---------------------------------------------------------------------------------------
@@ -67,7 +52,7 @@ def fibre_apparent_viscosity(f, L, Q):
     return np.asarray(f, dtype=float) * L / Q
 
 
-def fibre_stress(x, radius, Q, f_nozzle, rho=0.0, g=9.81, gamma=0.0):
+def fibre_stress(x, radius, Q, f_nozzle, rho=0.0, g=G_ACC, gamma=0.0):
     """Tensile stress along a fibre spun downwards, from the tension at the nozzle.
 
     ``sigma = [f + rho Q (v - v0) - rho g int_0^x pi R^2 dx'] / (pi R^2) - gamma / R``:
@@ -95,7 +80,7 @@ def newtonian_fibre_force(eta, Q, draw_ratio, L):
     return 3.0 * eta * Q * math.log(draw_ratio) / L
 
 
-def spin_newtonian(x, f_nozzle, eta, Q, v0, rho=0.0, g=9.81, gamma=0.0, substeps=4):
+def spin_newtonian(x, f_nozzle, eta, Q, v0, rho=0.0, g=G_ACC, gamma=0.0, substeps=4):
     """Velocity and tension ``(v, F)`` along a Newtonian fibre spun downwards.
 
     ``F = 3 eta Q v'/v + gamma sqrt(pi Q / v)`` and ``dF/dx = rho Q v' - rho g Q / v``,
@@ -267,8 +252,19 @@ def draw_force(draw_ratio, velocity_of_force, lower, upper, iterations=60, rtol=
     return hi
 
 
-def newtonian_draw_force(draw_ratio, x, eta, Q, v0, rho=0.0, g=9.81, gamma=0.0):
+def newtonian_draw_force(draw_ratio, x, eta, Q, v0, rho=0.0, g=G_ACC, gamma=0.0):
     """Tension at the nozzle that draws a Newtonian fibre with weight, inertia and surface tension to the draw ratio."""
+    if not (
+        math.isfinite(float(draw_ratio))
+        and draw_ratio > 1.0
+        and math.isfinite(float(eta))
+        and eta > 0.0
+        and math.isfinite(float(Q))
+        and Q > 0.0
+        and math.isfinite(float(v0))
+        and v0 > 0.0
+    ):
+        raise ValueError("draw_ratio > 1 and positive finite eta, Q, v0 are required")
     x = np.asarray(x, dtype=float)
     length = float(x[-1] - x[0])
     if not (math.isfinite(length) and length > 0.0):
@@ -359,6 +355,19 @@ def funnel_coefficients(Q, K, n, l, t, profile=True):
     extension rate of the developed profile (``profile=True``, Binding's kinematics) or of
     the mean velocity (``profile=False``, Cogswell's).
     """
+    if not (
+        math.isfinite(float(Q))
+        and Q > 0.0
+        and math.isfinite(float(K))
+        and K > 0.0
+        and math.isfinite(float(n))
+        and n > 0.0
+        and math.isfinite(float(l))
+        and l > 0.0
+        and math.isfinite(float(t))
+        and t > 0.0
+    ):
+        raise ValueError("Q, K, n, l and t must be positive and finite")
     a = 2.0 * K * ((3.0 * n + 1.0) * Q / (math.pi * n)) ** n
     if profile:
         b = l * (Q / math.pi) ** (t + 1.0) * ((3.0 * n + 1.0) / (n + 1.0)) ** (t + 1.0) * 2.0 * math.pi * funnel_integral(n, t) / Q
@@ -373,6 +382,8 @@ def funnel_pressure_drop(Q, R0, K, n, l, t, contraction=0.0, profile=True):
     ``(1 + 1/t) A^(t/(t+1)) (t B)^(1/(t+1)) R0^(-e) (1 - contraction^e) / e`` with
     ``e = 3 t (n + 1) / (t + 1)``.
     """
+    if not (math.isfinite(float(R0)) and R0 > 0.0 and math.isfinite(float(contraction)) and 0.0 <= contraction < 1.0):
+        raise ValueError("R0 must be positive finite and contraction must lie in [0, 1)")
     a, b = funnel_coefficients(Q, K, n, l, t, profile)
     e = 3.0 * t * (n + 1.0) / (t + 1.0)
     return (1.0 + 1.0 / t) * a ** (t / (t + 1.0)) * (t * b) ** (1.0 / (t + 1.0)) * R0 ** (-e) * (1.0 - contraction**e) / e
@@ -386,6 +397,8 @@ def funnel_slope(R, Q, K, n, l, t, profile=True):
 
 def funnel_pressure_drop_numerical(Q, R0, K, n, l, t, contraction, profile=True, points=200):
     """The same pressure drop by minimising the integrand over the slope at each radius numerically."""
+    if not (math.isfinite(float(R0)) and R0 > 0.0 and math.isfinite(float(contraction)) and 0.0 < contraction < 1.0):
+        raise ValueError("R0 must be positive finite and contraction must lie in (0, 1)")
     a, b = funnel_coefficients(Q, K, n, l, t, profile)
     xg, wg = np.polynomial.legendre.leggauss(points)
     lo, hi = math.log(R0), math.log(R0 / contraction)
@@ -393,20 +406,29 @@ def funnel_pressure_drop_numerical(Q, R0, K, n, l, t, contraction, profile=True,
     w = 0.5 * (hi - lo) * wg
     total = 0.0
     golden = 0.5 * (math.sqrt(5.0) - 1.0)
+    ln_a, ln_b = math.log(a), math.log(b)
     for uk, wk in zip(u, w, strict=True):
         R = math.exp(uk)
+        c_a = ln_a - (3.0 * n + 1.0) * uk
+        c_b = ln_b - (3.0 * t + 1.0) * uk
+        q_star = (c_a - c_b - math.log(t)) / (t + 1.0)
+        span = max(2.0, 20.0 / max(t, 1.0))
 
-        def cost(q, R_val=R):
-            return a * R_val ** (-3.0 * n - 1.0) * math.exp(-q) + b * math.exp(t * q) * R_val ** (-3.0 * t - 1.0)
-        q_lo, q_hi = -40.0, 40.0                             # q = ln |R'|
+        def log_cost(q, ca=c_a, cb=c_b):
+            t1 = ca - q
+            t2 = cb + t * q
+            m = max(t1, t2)
+            return m + math.log(math.exp(t1 - m) + math.exp(t2 - m))
+
+        q_lo, q_hi = q_star - span, q_star + span            # q = ln |R'|
         c, d = q_hi - golden * (q_hi - q_lo), q_lo + golden * (q_hi - q_lo)
         for _ in range(120):
-            if cost(c) < cost(d):
+            if log_cost(c) < log_cost(d):
                 q_hi = d
             else:
                 q_lo = c
             c, d = q_hi - golden * (q_hi - q_lo), q_lo + golden * (q_hi - q_lo)
-        total += wk * R * cost(0.5 * (q_lo + q_hi))
+        total += wk * R * math.exp(log_cost(0.5 * (q_lo + q_hi)))
     return total
 
 
@@ -416,15 +438,25 @@ def funnel_invert(gamma_a, dp, K, n, R0, profile=True):
     The slope of ``ln dp`` against ``ln gamma_a`` is ``t (n + 1) / (t + 1)``; ``l`` follows
     from the level.
     """
+    if not (math.isfinite(float(K)) and K > 0.0 and math.isfinite(float(n)) and n > 0.0 and math.isfinite(float(R0)) and R0 > 0.0):
+        raise ValueError("K, n and R0 must be positive and finite")
     gamma_a = np.asarray(gamma_a, dtype=float)
     dp = np.asarray(dp, dtype=float)
-    if gamma_a.ndim != 1 or dp.ndim != 1 or gamma_a.size != dp.size or gamma_a.size < 2:
-        raise ValueError("at least two matching points for gamma_a and dp are needed")
-    if np.any(gamma_a <= 0.0) or np.any(dp <= 0.0):
-        raise ValueError("gamma_a and dp must be positive")
+    if (
+        gamma_a.ndim != 1
+        or dp.ndim != 1
+        or gamma_a.size != dp.size
+        or gamma_a.size < 2
+        or np.any(~np.isfinite(gamma_a))
+        or np.any(~np.isfinite(dp))
+        or np.any(gamma_a <= 0.0)
+        or np.any(dp <= 0.0)
+        or np.unique(gamma_a).size < 2
+    ):
+        raise ValueError("at least two distinct positive finite points for gamma_a and dp are needed")
     slope, _ = np.polyfit(np.log(gamma_a), np.log(dp), 1)
-    if slope >= n + 1.0:
-        raise ValueError("log-log slope must be strictly below n + 1")
+    if not (0.0 < slope < n + 1.0):
+        raise ValueError("log-log slope must lie strictly between 0 and n + 1")
     t = slope / (n + 1.0 - slope)
     Q = gamma_a * math.pi * R0**3 / 4.0
     dp_unit_Q = funnel_pressure_drop(1.0, R0, K, n, 1.0, t, profile=profile)
