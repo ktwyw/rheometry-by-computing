@@ -2,7 +2,7 @@
 
 ## Conventions
 
-- **SI units** are used throughout unless stated otherwise (for example, melt index in $\mathrm{g / (10\,min)}$).
+- **SI units** are used throughout unless stated otherwise (for example, melt index in $\mathrm{g / (10\text{ min})}$ ).
 - **Stress sign convention:** normal stresses are positive in tension, with $N_1 = \sigma_{11} - \sigma_{22}$ and $N_2 = \sigma_{22} - \sigma_{33}$ where $1$ is the flow direction, $2$ the velocity-gradient direction, and $3$ the neutral direction (matching Macosko, 1994, and the companion *Computational Rheology* trilogy).
 - **Equation numbers** refer to the chapter notebooks in this book; the independent checks of statements from Macosko (1994) are collected in [Independent checks](errata_check.md).
 
@@ -75,7 +75,7 @@
 | $\phi(z)$, $G$ (Chapter 13) | radial velocity over the radius and the constant $-\eta\phi''$ of the three-layer solution, Eqs. (13.20), (13.21) | s⁻¹, Pa m⁻² |
 | $D$, $\mathrm{De}$, $\eta_{E,a}$ | draw ratio $v_L/v_0$ of a fibre, Deborah number $\lambda v_0/L$, apparent extensional viscosity, Eqs. (14.3), (14.4), (14.12) | –, –, Pa s |
 | $\Delta p_{\mathrm{en}}$, $l$, $t$ | entrance pressure drop; coefficient and exponent of power-law extensional viscosity $l\dot\varepsilon^{t-1}$, Eqs. (14.15), (14.18) | Pa, Pa sᵗ, – |
-| $A$, $B$, $R(z)$ | coefficients of the shear and extensional pressure gradients in a funnel of radius $R(z)$, Eqs. (14.14), (14.15) | $\mathrm{Pa\,m}^{3n}$, $\mathrm{Pa\,m}^{3t}$, m |
+| $A$, $B$, $R(z)$ | coefficients of the shear and extensional pressure gradients in a funnel of radius $R(z)$, Eqs. (14.14), (14.15) | $\mathrm{Pa m}^{3n}$, $\mathrm{Pa m}^{3t}$, m |
 | $\phi$, $\theta$, $K$, $I$, $\xi$ | driven angle, transducer twist, stiffness, moment of inertia and internal damping, Eqs. (15.1)–(15.3) | rad, rad, N m rad⁻¹, kg m², N m s rad⁻¹ |
 | $C$, $S$, $\kappa$ | torque of the sample per unit of relative angular velocity and angle; compliance number $S/K$ (Eqs. (15.2), (15.9)) | N m s rad⁻¹, N m rad⁻¹, – |
 | $\omega_0$, $\zeta$, $t_d$, $\lambda_K$ | natural frequency, damping ratio, decay time of the ringing and creep time of the transducer, Eqs. (15.4), (15.5), (15.7) | rad s⁻¹, –, s, s |
@@ -87,6 +87,6 @@
 | $\omega_*$, $\Delta$, $I_f$ | frequency and logarithmic decrement of creep ringing, moment of inertia of the liquid, Eqs. (17.10), (17.11), (17.13) | rad s⁻¹, –, kg m² |
 | $a$, $b$, $R_0$, $\varphi$ | in-phase and quadrature components, amplitude and phase of a signal from correlation, Eq. (18.2) | signal units, rad |
 | $N$, $n$, $s$, $g(r)$ | cycles and samples of a correlation, noise per sample, largest response to a disturbance at $r$ times the test frequency, Eqs. (18.4), (18.5) | –, –, signal units, – |
-| $G'$, $G''$, $G^{\ast}$ | storage, loss and complex shear moduli ($G^{\ast} = G' + iG''$), Eq. (18.3) | Pa |
+| $G'$, $G''$, $G^{\ast}$ | storage, loss and complex shear moduli ( $G^{\ast} = G' + iG''$ ), Eq. (18.3) | Pa |
 | $\delta$, $S^{\ast}$, $G^{\ast}_{\mathrm{raw}}$ | phase lead of the stress, complex stiffness $F G^{\ast}$ of the sample, raw complex modulus, Eqs. (18.3), (18.7), (18.8) | rad, N m rad⁻¹, Pa |
 | $G(t)$, $\eta^+(t)$, $t_r$ | relaxation modulus, stress-growth viscosity, rise time of a strain step, Eqs. (18.9), (18.12) | Pa, Pa s, s |

@@ -7,7 +7,7 @@
 :width: 96%
 :alt: Controlled-stress rotor inertia creating a fake thixotropic loop on a Newtonian oil alongside viscoelastic creep ringing
 
-**Part IV in motion (Chapter 17):** on a controlled-stress rheometer ($t_I = 1.57\ \mathrm{s}$), a stress ramp on a $5\ \mathrm{mPa\cdot s}$ Newtonian oil produces a wide fake thixotropic loop (crimson) that collapses onto the true viscosity when $I\ddot\theta$ is subtracted (cobalt), while on an elastic gel the same rotor inertia drives creep ringing that measures $G'$ and $G''$ directly.
+**Part IV in motion (Chapter 17):** on a controlled-stress rheometer ( $t_I = 1.57$ s ), a stress ramp on a $5$ $\mathrm{mPa\cdot s}$ Newtonian oil produces a wide fake thixotropic loop (crimson) that collapses onto the true viscosity when $I\ddot\theta$ is subtracted (cobalt), while on an elastic gel the same rotor inertia drives creep ringing that measures $G'$ and $G''$ directly.
 ```
 
 A rheometer records torques, forces, pressures, and displacements; viscosities, normal stress differences, and dynamic moduli are computed from them using working equations that assume an ideal flow and an ideal instrument. Each chapter asks one question about a measurement, derives and computes the model using **`rheometrics`** (whose 20-module core requires NumPy alone), and checks it against an independent reference solution.
@@ -20,7 +20,7 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 
 - **Rotational & drag viscometry (Parts I & II):** start with [Chapter 1 (Falling ball)](../notebooks/part1_drag_flows/01_falling_ball.ipynb) or jump straight to [Chapter 3 (Concentric cylinders)](../notebooks/part1_drag_flows/03_concentric_cylinders.ipynb), [Chapter 5 (Cone and plate)](../notebooks/part1_drag_flows/05_cone_and_plate.ipynb), [Chapter 7 (Capillary)](../notebooks/part2_pressure_flows/07_capillary.ipynb), and the six-instrument synthesis in [Chapter 10](../notebooks/part2_pressure_flows/10_comparison.ipynb).
 - **Extensional rheometry (Part III):** start with [Chapter 12 (Pulling a filament)](../notebooks/part3_extension/12_filament.ipynb), [Chapter 13 (Lubricated squeezing)](../notebooks/part3_extension/13_biaxial.ipynb), and [Chapter 14 (Extensional indexers)](../notebooks/part3_extension/14_indexers.ipynb).
-- **Instrument dynamics & signals (Part IV):** start with [Chapter 15 (Torque transducer)](../notebooks/part4_instrument/15_transducer.ipynb) through [Chapter 18 (From signals to $G'$ and $G''$)](../notebooks/part4_instrument/18_signals.ipynb).
+- **Instrument dynamics & signals (Part IV):** start with [Chapter 15 (Torque transducer)](../notebooks/part4_instrument/15_transducer.ipynb) through [Chapter 18 (From signals to $G'$ and $G''$ )](../notebooks/part4_instrument/18_signals.ipynb).
 - **Reference pages:** [Notation](notation.md) · [Independent checks](errata_check.md) · [References](references.md).
 - **Run interactively:** launch any chapter or worked-solution notebook in Google Colab via its top-of-page badge, or browse the source repository on [GitHub](https://github.com/ktwyw/rheometry-by-computing).
 
@@ -31,7 +31,7 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 :width: 96%
 :alt: Falling steel sphere comparing added-mass start-up against exact Basset history force
 
-**Part I (Chapter 1):** diffusing vorticity around a falling $2\ \mathrm{mm}$ steel sphere drives an algebraic $t^{-1/2}$ Basset history force (`ref.basset_exact`) that delays terminal velocity far beyond exponential added-mass relaxation.
+**Part I (Chapter 1):** diffusing vorticity around a falling $2$ mm steel sphere drives an algebraic $t^{-1/2}$ Basset history force (`ref.basset_exact`) that delays terminal velocity far beyond exponential added-mass relaxation.
 ```
 
 ```{figure} images/filament_necking_hardening.gif
@@ -39,7 +39,7 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 :width: 96%
 :alt: 2D axisymmetric 1 percent defect filament stretching showing Newtonian pinch-off versus UCM strain-hardening arrest
 
-**Part III (Chapter 12):** stretching a $1\%$ defect filament (`ex.simulate_slices`) pinches off a Newtonian thread at $\varepsilon_b = \ln(1/0.01) = 4.61$, whereas upper-convected Maxwell strain hardening above $\mathrm{Wi} = 1/2$ arrests the defect.
+**Part III (Chapter 12):** stretching a 1% defect filament (`ex.simulate_slices`) pinches off a Newtonian thread at $\varepsilon_b = \ln(1/0.01) = 4.61$, whereas upper-convected Maxwell strain hardening above $\mathrm{Wi} = 1/2$ arrests the defect.
 ```
 
 ## Chapters & worked solutions
@@ -84,6 +84,7 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 
 ## Companion books
 
+- **Macosko companion on complex fluids:** [Rheology of Complex Fluids by Computing](https://github.com/ktwyw/rheology-complex-fluids) (suspensions, emulsions, colloids, fractal gels, polymer solutions, and entangled melts; Ch. 10–11)
 - **The Computational Rheology Trilogy:** [Volume I — Fundamentals](https://github.com/ktwyw/computational-rheology-fundamentals) · [Volume II — Applied](https://github.com/ktwyw/computational-rheology-applied) · [Volume III — Advanced](https://github.com/ktwyw/computational-rheology-advanced)
 - **Polymer processing & soft matter:** [sheet-die-design](https://github.com/ktwyw/sheet-die-design) · [screw-extrusion](https://github.com/ktwyw/screw-extrusion) · [melt-printing](https://github.com/ktwyw/melt-printing) · [onsager-variational-methods](https://github.com/ktwyw/onsager-variational-methods) · [engbayesopt](https://github.com/ktwyw/engbayesopt)
 

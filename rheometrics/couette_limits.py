@@ -102,9 +102,9 @@ def nahme_number(V, eta0, beta, k_thermal, h=None, n=1.0, m0=None):
 
 
 def _log_sinh_over_c(c: float) -> float:
-    if c < 1e-4:
+    if c < 0.05:
         c2 = c * c
-        return c2 * (1.0 / 6.0 - c2 / 180.0)
+        return c2 * (1.0 / 6.0 - c2 * (1.0 / 180.0 - c2 / 2835.0))
     if c < 20.0:
         return math.log(math.sinh(c) / c)
     return c - math.log(2.0 * c) + math.log1p(-math.exp(-2.0 * c))
@@ -208,10 +208,12 @@ def heating_torque_ratio(Na_rim, geometry="cone", n=1.0, walls="isothermal", n_q
     """
     x, w = np.polynomial.legendre.leggauss(n_quad)
     x, w = 0.5 * (x + 1.0), 0.5 * w
+    na_arr = np.asarray(Na_rim, dtype=float)
     if geometry == "cone":
-        local, weight = Na_rim * x**2, 3.0 * x**2
+        local, weight = na_arr[..., None] * x**2, 3.0 * x**2
     elif geometry == "disks":
-        local, weight = Na_rim * x ** (n + 1.0), (3.0 + n) * x ** (2.0 + n)
+        local, weight = na_arr[..., None] * x ** (n + 1.0), (3.0 + n) * x ** (2.0 + n)
     else:
         raise ValueError("geometry must be 'cone' or 'disks'")
-    return float(np.sum(w * weight * heating_stress_ratio(local, n=n, walls=walls)))
+    res = np.sum(w * weight * heating_stress_ratio(local, n=n, walls=walls), axis=-1)
+    return float(res) if np.ndim(Na_rim) == 0 else res

@@ -108,12 +108,14 @@ def test_colab_badges_bootstrap_pedagogy_and_relative_links():
         assert "importlib.invalidate_caches()" in code_cells[0], (
             f"{path.name}: missing importlib.invalidate_caches() in first code cell"
         )
+        assert "What to trust" not in md_text, f"{path.name}: rename 'What to trust' to 'Scope and validity'"
 
         if path.parts[-3] == "notebooks":
             assert "**Learning objectives**" in md_cells[0], f"{path.name}: missing Learning objectives"
             assert "../../docs/notation.md" in md_cells[0], f"{path.name}: missing notation link"
             assert "../../docs/errata_check.md" in md_cells[0], f"{path.name}: missing errata_check link"
             assert "../../docs/references.md" in md_cells[0], f"{path.name}: missing references link"
+            assert "Scope and validity" in md_text, f"{path.name}: missing 'Scope and validity' section"
             ex_match = re.search(r"^## Exercises\b(.*?)(?:^## |\Z)", md_text, re.M | re.S)
             assert ex_match is not None, f"{path.name}: missing '## Exercises' section"
             ex_matches = re.findall(r"^[1-9]\.\s+\*\*", ex_match.group(1), re.M)
@@ -142,6 +144,8 @@ def test_mathjax_and_markdown_hygiene():
     markdown_it = pytest.importorskip("markdown_it")
     md = markdown_it.MarkdownIt()
 
+    rm_re = re.compile(r"\\rm\b")
+
     def check_source(label: str, text: str) -> None:
         tokens = md.parse(text)
         for tok in tokens:
@@ -149,6 +153,7 @@ def test_mathjax_and_markdown_hygiene():
                 prose = "".join(c.content for c in tok.children if c.type == "text")
                 assert r"\operatorname" not in prose, f"{label}: contains unsupported \\operatorname"
                 assert "^*" not in prose, f"{label}: contains bare ^* (use ^{{\\ast}} instead)"
+                assert not rm_re.search(prose), f"{label}: contains legacy TeX \\rm (use \\mathrm{{...}})"
                 cleaned = prose.replace(r"\$", "")
                 assert cleaned.count("$") % 2 == 0, f"{label}: unmatched '$' in prose: {prose!r}"
 
@@ -162,23 +167,41 @@ def test_mathjax_and_markdown_hygiene():
     ]
     for doc in doc_files:
         text = doc.read_text(encoding="utf-8")
-        check_source(doc.relative_to(ROOT).as_posix(), text)
-        if doc.name in ("README.md", "CHANGELOG.md"):
-            assert "($" not in text, f"{doc.name}: avoid '($' which breaks GitHub GFM inline math"
-            assert "$)" not in text, f"{doc.name}: avoid '$)' which breaks GitHub GFM inline math"
-            assert "-$" not in text, f"{doc.name}: avoid '-$' which breaks GitHub GFM inline math"
-            bad_gfm = [
-                m.group(0)
-                for m in re.finditer(r"\$[^$\n]+\$", text)
-                if re.search(r"\\[,;: %]", m.group(0))
-            ]
-            assert not bad_gfm, f"{doc.name}: GFM unescapes \\% / \\, inside inline math: {bad_gfm}"
-            for line in text.splitlines():
-                if line.lstrip().startswith("|"):
-                    for m in re.finditer(r"\$[^$\n]+\$", line):
-                        assert "|" not in m.group(0), (
-                            f"{doc.name}: unescaped pipe inside inline math on table row: {m.group(0)!r}"
-                        )
+        rel_name = doc.relative_to(ROOT).as_posix()
+        check_source(rel_name, text)
+        text_no_code = re.sub(r"```.*?```", "", text, flags=re.S)
+        text_no_code = re.sub(r"`+[^`\n]+`+", "", text_no_code)
+        text_no_code = re.sub(r"\$\$.*?\$\$", "", text_no_code, flags=re.S)
+        assert "($" not in text_no_code, f"{rel_name}: avoid '($' which breaks GitHub GFM inline math"
+        assert "$)" not in text_no_code, f"{rel_name}: avoid '$)' which breaks GitHub GFM inline math"
+        assert "-$" not in text_no_code, f"{rel_name}: avoid '-$' which breaks GitHub GFM inline math"
+        for m in re.finditer(r"(?<!\\)\$(?!\$)([^$\n]+?)(?<!\\)\$", text_no_code):
+            expr = m.group(0)
+            inner = m.group(1)
+            start, end = m.span()
+            prev_ch = text_no_code[start - 1] if start > 0 else " "
+            next_ch = text_no_code[end] if end < len(text_no_code) else " "
+            assert not inner[0].isspace() and not inner[-1].isspace(), (
+                f"{rel_name}: leading/trailing space inside inline math breaks GFM: {expr!r}"
+            )
+            assert "%" not in inner, (
+                f"{rel_name}: '%' inside inline math breaks GFM/KaTeX: {expr!r}"
+            )
+            assert not prev_ch.isalnum(), (
+                f"{rel_name}: alphanumeric char {prev_ch!r} attached before inline math {expr!r}"
+            )
+            assert not next_ch.isalnum(), (
+                f"{rel_name}: alphanumeric char {next_ch!r} attached after inline math {expr!r}"
+            )
+            assert not re.search(r"\\[,;: ]", inner), (
+                f"{rel_name}: GFM unescapes backslash spacing inside inline math: {expr!r}"
+            )
+        for line in text_no_code.splitlines():
+            if line.lstrip().startswith("|"):
+                for m in re.finditer(r"(?<!\\)\$(?!\$)([^$\n]+?)(?<!\\)\$", line):
+                    assert "|" not in m.group(0), (
+                        f"{rel_name}: unescaped pipe inside inline math on table row: {m.group(0)!r}"
+                    )
 
     for path in _all_notebooks():
         nb = nbformat.read(path, as_version=4)
@@ -255,6 +278,7 @@ def test_visuals_links_myst_toc_and_metadata_consistency():
         doc = ROOT / doc_rel
         assert doc.is_file(), f"Missing {doc_rel}"
         text = doc.read_text(encoding="utf-8")
+        assert "ktwyw/dpl" not in text, f"{doc_rel}: do not link private repository ktwyw/dpl"
         targets = link_re.findall(text) + img_re.findall(text) + fig_re.findall(text)
         for target in targets:
             target = target.strip()
@@ -263,8 +287,11 @@ def test_visuals_links_myst_toc_and_metadata_consistency():
             resolved = (doc.parent / target).resolve()
             assert resolved.exists(), f"{doc_rel}: broken relative path {target!r}"
 
-    # Verify myst.yml YAML structure and complete 40-file TOC
+    # Verify myst.yml YAML structure, numbering.equation == False, and complete 40-file TOC
     myst_cfg = yaml.safe_load((ROOT / "myst.yml").read_text(encoding="utf-8"))
+    assert myst_cfg["project"].get("numbering", {}).get("equation") is False, (
+        "myst.yml must set project.numbering.equation: false to avoid double-numbering \\tag{...}"
+    )
     toc_files: list[str] = []
 
     def collect_toc(items: list[dict]) -> None:

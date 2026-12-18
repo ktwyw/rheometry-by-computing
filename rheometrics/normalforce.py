@@ -40,6 +40,8 @@ def squeeze_resistance_disks(R, h, eta):
 
 def squeeze_resistance(gap, R, eta, points=400, r_min=0.0):
     """``6 pi eta int r^3 / h(r)^3 dr`` from ``r_min`` to ``R`` for any axisymmetric gap ``h(r)`` (Gauss quadrature)."""
+    if R <= 0.0 or eta <= 0.0 or r_min < 0.0 or r_min >= R:
+        raise ValueError("need R > 0, eta > 0 and 0 <= r_min < R")
     xg, wg = _leggauss(int(points))
     r = 0.5 * (R - r_min) * (xg + 1.0) + r_min
     return 6.0 * math.pi * eta * float(np.sum(0.5 * (R - r_min) * wg * r**3 / gap(r) ** 3))
@@ -121,6 +123,11 @@ def simulate_gap(t, force, K, resistance, source_rate=None, delta0=0.0, substeps
     expansion, runout).  Fourth-order Runge-Kutta.
     """
     t = np.asarray(t, dtype=float)
+    if t.ndim != 1 or t.size < 2 or np.any(~np.isfinite(t)) or np.any(np.diff(t) <= 0.0):
+        raise ValueError("t must be a finite strictly increasing 1D array of length >= 2")
+    if isinstance(substeps, (bool, np.bool_)) or int(substeps) < 1 or not (math.isfinite(float(K)) and K >= 0.0):
+        raise ValueError("need K >= 0 and integer substeps >= 1")
+    substeps = int(substeps)
     source = (lambda s: 0.0) if source_rate is None else source_rate
 
     def rhs(time, d):
@@ -168,6 +175,8 @@ def gap_offset_factor(eps):
 
 def gap_offset_factor_power_law(eps, n, points=200):
     """The same ratio for a power-law liquid, ``3 int_0^1 x^(2 + n) / (x + eps)^n dx``."""
+    if not (math.isfinite(float(eps)) and eps >= 0.0 and math.isfinite(float(n)) and n > 0.0):
+        raise ValueError("need finite eps >= 0 and n > 0")
     xg, wg = _leggauss(int(points))
     x = 0.5 * (xg + 1.0)
     return float(np.sum(0.5 * wg * 3.0 * x ** (2.0 + n) / (x + eps) ** n))
@@ -175,7 +184,11 @@ def gap_offset_factor_power_law(eps, n, points=200):
 
 def tilt_local_factor(e):
     """Torque ratio if every sector were sheared at its own local rate, ``1 / sqrt(1 - e^2)``; ``e`` is the tilt over the cone angle."""
-    return 1.0 / np.sqrt(1.0 - np.asarray(e, dtype=float) ** 2)
+    e_arr = np.asarray(e, dtype=float)
+    if np.any(~np.isfinite(e_arr)) or np.any(np.abs(e_arr) >= 1.0):
+        raise ValueError("relative tilt |e| must be strictly less than 1")
+    out = 1.0 / np.sqrt(1.0 - e_arr**2)
+    return float(out) if np.ndim(e) == 0 else out
 
 
 def tilt_pressure_amplitude(r, R, eta, omega, beta, e):

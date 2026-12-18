@@ -15,6 +15,8 @@ import math
 
 import numpy as np
 
+from ._validation import as_int_param, as_real_array, as_real_float
+
 
 # ---------------------------------------------------------------------------------------
 # Correlation
@@ -25,8 +27,11 @@ def correlate(t, signal, omega):
     ``t`` must be uniformly spaced and cover a whole number of periods, with the last
     sample one interval before the end: ``a = (2/n) sum y sin``, ``b = (2/n) sum y cos``.
     """
-    t = np.asarray(t, dtype=float)
-    y = np.asarray(signal, dtype=float)
+    t = as_real_array(t, "t", ndim=1, min_size=1)
+    y = as_real_array(signal, "signal", ndim=1, min_size=1)
+    if t.size != y.size:
+        raise ValueError("t and signal must have the same length")
+    omega = as_real_float(omega, "omega")
     return 2.0 * float(np.mean(y * np.sin(omega * t))), 2.0 * float(np.mean(y * np.cos(omega * t)))
 
 
@@ -38,7 +43,10 @@ def amplitude_phase(t, signal, omega):
 
 def sample_times(omega, cycles, per_cycle):
     """Uniform sample times over a whole number of periods, end point left out."""
-    n = int(cycles) * int(per_cycle)
+    omega = as_real_float(omega, "omega", positive=True)
+    cycles = as_int_param(cycles, "cycles", min_value=1)
+    per_cycle = as_int_param(per_cycle, "per_cycle", min_value=1)
+    n = cycles * per_cycle
     return np.arange(n) * (2.0 * math.pi / omega) / per_cycle
 
 
@@ -72,9 +80,19 @@ def moduli(stress_amplitude, strain_amplitude, delta):
 
 def modulus_errors(delta, amplitude_error, phase_error):
     """Relative errors ``(dG'/G', dG''/G'')`` for a relative error of the amplitude ratio and an error of the phase (rad), added in quadrature."""
-    delta = np.asarray(delta, dtype=float)
-    return (np.sqrt(amplitude_error**2 + (np.tan(delta) * phase_error) ** 2),
-            np.sqrt(amplitude_error**2 + (phase_error / np.tan(delta)) ** 2))
+    d_in, ae_in, pe_in = delta, amplitude_error, phase_error
+    d = np.asarray(delta, dtype=float)
+    ae = np.asarray(amplitude_error, dtype=float)
+    pe = np.asarray(phase_error, dtype=float)
+    s, c = np.sin(d), np.cos(d)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        tan_term = np.where(pe == 0.0, 0.0, np.where(np.abs(c) < 1e-15, np.inf, (s / c) * pe))
+        cot_term = np.where(pe == 0.0, 0.0, np.where(np.abs(s) < 1e-15, np.inf, (c / s) * pe))
+    e1 = np.sqrt(ae**2 + tan_term**2)
+    e2 = np.sqrt(ae**2 + cot_term**2)
+    if np.ndim(d_in) == 0 and np.ndim(ae_in) == 0 and np.ndim(pe_in) == 0:
+        return float(e1), float(e2)
+    return e1, e2
 
 
 # ---------------------------------------------------------------------------------------
@@ -91,7 +109,10 @@ def strain_controlled_raw(S, K, I, omega):
 
 def strain_controlled_correct(S_raw, K, I, omega):
     """The inverse: ``S = S_raw (1 - I omega^2 / K) / (1 - S_raw / K)``."""
+    K = as_real_float(K, "K", positive=True)
     S_raw = np.asarray(S_raw, dtype=complex)
+    if np.any(S_raw == K):
+        raise ValueError("S_raw cannot equal transducer stiffness K")
     return S_raw * (1.0 - I * np.asarray(omega, dtype=float) ** 2 / K) / (1.0 - S_raw / K)
 
 
@@ -187,10 +208,17 @@ def moduli_from_relaxation(t, G, omega):
         raise ValueError("t and G must be 1D arrays of equal length >= 2 with non-negative increasing t")
     dt = np.diff(t)
     dG = np.diff(G)
+    is_plateau = bool(
+        G[-1] > 0.0
+        and (
+            G[-2] <= G[-1]
+            or (G[-2] > 0.0 and t[-1] * math.log(G[-2] / G[-1]) / dt[-1] < 1e-8)
+        )
+    )
     out = []
     for w in np.atleast_1d(np.asarray(omega, dtype=float)):
         if w == 0.0:
-            g_eq = G[-1] if (G[-1] > 0.0 and G[-2] <= G[-1]) else 0.0
+            g_eq = G[-1] if is_plateau else 0.0
             out.append(complex(g_eq, 0.0))
             continue
         e = np.exp(-1j * w * t)
@@ -198,11 +226,11 @@ def moduli_from_relaxation(t, G, omega):
         seg = e[:-1] * dt * (G[:-1] * m0 + dG * m1)
         m0_init, _ = _quad_moments(1j * w * t[0])
         total = np.sum(seg) + G[0] * t[0] * m0_init
-        if G[-1] > 0.0 and G[-2] > G[-1]:
+        if is_plateau:
+            total += G[-1] * e[-1] / (1j * w)
+        elif G[-1] > 0.0 and G[-2] > G[-1]:
             rate = math.log(G[-2] / G[-1]) / dt[-1]
             total += G[-1] * e[-1] / (rate + 1j * w)
-        elif G[-1] > 0.0 and G[-2] <= G[-1]:
-            total += G[-1] * e[-1] / (1j * w)
         out.append(1j * w * total)
     return np.array(out)
 
@@ -212,8 +240,11 @@ def ninomiya_ferry(t, moduli_function):
 
     ``moduli_function(omega)`` returns the complex modulus.
     """
-    w = 1.0 / np.asarray(t, dtype=float)
-    return moduli_function(w).real - 0.40 * moduli_function(0.40 * w).imag + 0.014 * moduli_function(10.0 * w).imag
+    t_in = t
+    t_arr = as_real_array(t, "t", positive=True)
+    w = 1.0 / t_arr
+    res = moduli_function(w).real - 0.40 * moduli_function(0.40 * w).imag + 0.014 * moduli_function(10.0 * w).imag
+    return float(res) if np.ndim(t_in) == 0 else res
 
 
 def ramp_relaxation(t, growth_function, rise):
@@ -222,6 +253,7 @@ def ramp_relaxation(t, growth_function, rise):
     ``growth_function(t)`` returns ``eta+``, the integral of ``G``.  The time is counted
     from the start of the ramp.
     """
+    rise = as_real_float(rise, "rise", positive=True)
     t = np.asarray(t, dtype=float)
     return (growth_function(t) - growth_function(np.maximum(t - rise, 0.0))) / rise
 

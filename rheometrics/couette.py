@@ -201,10 +201,14 @@ def ellis_stress(rate, eta0, tau_half, alpha):
     if np.any(~np.isfinite(rate)) or np.any(rate < 0.0):
         raise ValueError("the shear rate must be non-negative and finite")
     lo = np.zeros_like(rate)
-    hi = np.maximum(eta0 * rate, 1e-300)          # the Newtonian stress is an upper bound
+    pos = rate > 0.0
+    safe_r = np.where(pos, rate, 1.0)
+    pl_bound = tau_half * (eta0 * safe_r / tau_half) ** (1.0 / alpha)
+    hi = np.where(pos, np.maximum(np.minimum(eta0 * safe_r, pl_bound), 1e-300), 1e-300)
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        above = ellis_rate(mid, eta0, tau_half, alpha) > rate
+        with np.errstate(over="ignore"):
+            above = ellis_rate(mid, eta0, tau_half, alpha) > rate
         hi = np.where(above, mid, hi)
         lo = np.where(above, lo, mid)
         if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1e-300)):

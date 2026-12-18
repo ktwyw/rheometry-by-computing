@@ -232,9 +232,15 @@ def melt_index_flow_rate(mass, apparent_rate_of_stress, end_correction=None, g=G
     lr = MI_DIE_LENGTH / MI_DIE_RADIUS
     lo, hi = 0.0, dp / (2.0 * lr)
     if end_correction is not None:
+        e_hi = float(end_correction(hi))
+        if not math.isfinite(e_hi) or e_hi < 0.0:
+            raise ValueError("end_correction must return a finite non-negative value")
         for _ in range(200):
             mid = 0.5 * (lo + hi)
-            if 2.0 * mid * (lr + float(end_correction(mid))) < dp:
+            e_mid = float(end_correction(mid))
+            if not math.isfinite(e_mid) or e_mid < 0.0:
+                raise ValueError("end_correction must return a finite non-negative value")
+            if 2.0 * mid * (lr + e_mid) < dp:
                 lo = mid
             else:
                 hi = mid

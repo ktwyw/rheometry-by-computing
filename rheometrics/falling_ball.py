@@ -48,7 +48,7 @@ SPHERE_FIRST_ORDER = 9.0 / 4.0
 # ----------------------------------------------------------------------------------------
 
 def _positive(name: str, value) -> float:
-    if isinstance(value, bool):
+    if isinstance(value, (bool, np.bool_)):
         raise ValueError(f"{name} must be positive and finite, got {value!r}")
     v = float(value)
     if not (v > 0.0) or not math.isfinite(v):
@@ -57,7 +57,7 @@ def _positive(name: str, value) -> float:
 
 
 def _nonnegative(name: str, value) -> float:
-    if isinstance(value, bool):
+    if isinstance(value, (bool, np.bool_)):
         raise ValueError(f"{name} must be non-negative and finite, got {value!r}")
     v = float(value)
     if not (v >= 0.0) or not math.isfinite(v):
@@ -82,16 +82,22 @@ def stokes_velocity(d, rho_s, rho_f, eta, g=G):
     The weight minus buoyancy, ``(rho_s - rho_f) g pi d^3 / 6``, balances the Stokes drag
     ``3 pi eta d U``.
     """
+    if np.any(np.asarray(d, dtype=float) <= 0.0) or np.any(np.asarray(eta, dtype=float) <= 0.0):
+        raise ValueError("d and eta must be positive")
     return (rho_s - rho_f) * g * d**2 / (18.0 * eta)
 
 
 def stokes_viscosity(d, rho_s, rho_f, U, g=G):
     """Viscosity (Pa s) from a measured terminal velocity, with no correction at all."""
+    if np.any(np.asarray(d, dtype=float) <= 0.0) or np.any(np.asarray(U, dtype=float) == 0.0):
+        raise ValueError("d must be positive and U non-zero")
     return (rho_s - rho_f) * g * d**2 / (18.0 * U)
 
 
 def reynolds(d, U, rho_f, eta):
     """Reynolds number ``rho_f U d / eta`` based on the ball diameter."""
+    if np.any(np.asarray(d, dtype=float) <= 0.0) or np.any(np.asarray(eta, dtype=float) <= 0.0) or np.any(np.asarray(rho_f, dtype=float) < 0.0):
+        raise ValueError("d and eta must be positive and rho_f non-negative")
     return rho_f * U * d / eta
 
 
@@ -330,4 +336,6 @@ def distance_fallen(t, U):
     """Distance fallen, by the trapezoidal rule, from the velocity on the grid ``t``."""
     t = np.asarray(t, dtype=float)
     U = np.asarray(U, dtype=float)
+    if t.ndim != 1 or U.ndim != 1 or t.size != U.size or t.size < 1:
+        raise ValueError("t and U must be non-empty 1D arrays of equal length")
     return np.concatenate(([0.0], np.cumsum(0.5 * (U[1:] + U[:-1]) * np.diff(t))))

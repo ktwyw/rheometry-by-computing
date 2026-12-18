@@ -30,4 +30,4 @@ taken from a cited source are labeled as assumed.
   implemented in `rheometrics/plotting.py` and used across all figures and animations is adapted
   from S. A. Josey, A. J. S. Meijers, A. T. Blaker, J. P. Grist, J. Mecking, and H. C. Ayres,
   "Record-low Antarctic sea ice in 2023 increased ocean heat loss and storms," *Nature* 636,
-  635–639 (2024), https://doi.org/10.1038/s41586-024-08368-y.
+  635–639 (2024), [DOI: 10.1038/s41586-024-08368-y](https://doi.org/10.1038/s41586-024-08368-y).

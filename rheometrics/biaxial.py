@@ -131,8 +131,13 @@ def strain_limit(shear_number0, tolerance):
     shear number grows as ``exp(3 strain)``, so the limit is
     ``(1/3) ln(12 tolerance / shear_number0)`` (zero if the test starts beyond it).
     """
-    x = 12.0 * np.asarray(tolerance, dtype=float) / np.asarray(shear_number0, dtype=float)
-    return np.maximum(np.log(x) / 3.0, 0.0)
+    sn0 = np.asarray(shear_number0, dtype=float)
+    tol = np.asarray(tolerance, dtype=float)
+    if np.any(sn0 <= 0.0) or np.any(tol <= 0.0):
+        raise ValueError("shear_number0 and tolerance must be positive")
+    x = 12.0 * tol / sn0
+    out = np.maximum(np.log(x) / 3.0, 0.0)
+    return float(out) if (np.ndim(shear_number0) == 0 and np.ndim(tolerance) == 0) else out
 
 
 # ---------------------------------------------------------------------------------------

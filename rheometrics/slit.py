@@ -134,10 +134,15 @@ def ellis_wall_stress(rate_a, eta0, tau_half, alpha):
     if np.any(~np.isfinite(rate_a)) or np.any(rate_a < 0.0):
         raise ValueError("rate_a must be finite and non-negative")
     lo = np.zeros_like(rate_a)
-    hi = np.maximum(eta0 * rate_a, 1e-300)
+    c_alpha = 3.0 / (alpha + 2.0)
+    pos = rate_a > 0.0
+    safe_r = np.where(pos, rate_a, 1.0)
+    pl_bound = tau_half * (eta0 * safe_r / (c_alpha * tau_half)) ** (1.0 / alpha)
+    hi = np.where(pos, np.maximum(np.minimum(eta0 * safe_r, pl_bound), 1e-300), 1e-300)
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        low = ellis_apparent_rate(mid, eta0, tau_half, alpha) < rate_a
+        with np.errstate(over="ignore"):
+            low = ellis_apparent_rate(mid, eta0, tau_half, alpha) < rate_a
         lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
         if np.all(hi - lo <= 1e-15 * np.maximum(hi, 1e-300)):
             break

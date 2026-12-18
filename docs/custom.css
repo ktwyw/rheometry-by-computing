@@ -9,8 +9,8 @@
   display: inline-block;
   min-width: 100%;
   box-sizing: border-box;
-  padding-left: 4em;
-  padding-right: 4em;
+  padding-left: 3.25em;
+  padding-right: 3.25em;
 }
 
 .katex-display > .katex:has(> .katex-html > .tag) > .katex-html {
@@ -20,5 +20,12 @@
 
 .katex-display > .katex:has(> .katex-html > .tag) > .katex-html > .tag {
   position: absolute;
-  right: -4em;
+  right: -3.25em;
+}
+
+/* Suppress MyST's duplicate auto-generated CrossRef bibliography footer;
+   every chapter has a curated Suggested references section and docs/references.md
+   provides the verified project bibliography. */
+.myst-bibliography {
+  display: none !important;
 }

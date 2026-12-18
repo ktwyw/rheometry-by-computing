@@ -39,12 +39,12 @@ from rheometrics import (
 # Package contract: version, lazy submodules, and pure-NumPy core isolation
 # ---------------------------------------------------------------------------------------
 def test_pure_numpy_core_isolation_and_version():
-    assert rheometrics.__version__ == "1.2.0"
+    assert rheometrics.__version__ == "1.2.1"
     code = (
         "import sys, rheometrics; "
         "assert 'scipy' not in sys.modules, 'scipy leaked into core import'; "
         "assert 'matplotlib' not in sys.modules, 'matplotlib leaked into core import'; "
-        "assert rheometrics.__version__ == '1.2.0'"
+        "assert rheometrics.__version__ == '1.2.1'"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -625,3 +625,92 @@ def test_v120_medium_precision_validation_broadcasting_and_coverage():
     assert float(annulus.stress_profile(1.0, 0.89)) > 0.0
     assert falling_ball.reynolds(3e-3, 0.05, 900.0, 1.0) == pytest.approx(0.135)
     assert falling_cylinder.reynolds(2e-3, 0.05, 900.0, 1.0) == pytest.approx(0.09)
+
+
+def test_v121_asymptotics_validation_and_full_callable_coverage():
+    """Third-pass regression suite covering large-alpha Ellis, short-time/near-critical Basset, rim limits, and coverage."""
+    # 1. Large-alpha Ellis stress inversion (no float64 overflow)
+    tau_c = float(couette.ellis_stress(100.0, 1e4, 10.0, 100.0))
+    assert couette.ellis_rate(tau_c, 1e4, 10.0, 100.0) == pytest.approx(100.0, rel=1e-12)
+    tau_cap = float(capillary.ellis_wall_stress(100.0, 1e4, 10.0, 100.0)[0])
+    assert capillary.ellis_apparent_rate(tau_cap, 1e4, 10.0, 100.0) == pytest.approx(100.0, rel=1e-12)
+    tau_sl = float(slit.ellis_wall_stress(100.0, 1e4, 10.0, 100.0)[0])
+    assert slit.ellis_apparent_rate(tau_sl, 1e4, 10.0, 100.0) == pytest.approx(100.0, rel=1e-12)
+
+    # 2. melt_index_flow_rate rejects negative end_correction callbacks
+    with pytest.raises(ValueError):
+        free_surface.melt_index_flow_rate(2.16, lambda s: s / 1e4, end_correction=lambda _s: -1.0)
+
+    # 3. basset_exact short-time (t -> 0+) and near-critical density (Delta -> 0+) precision without sign flip
+    rho_f = 1000.0
+    rho_s_near = rho_f * (5.0 / 8.0 - 1.5e-12)  # buoyant sphere just above Delta = 0
+    u_tiny = reference.basset_exact(1e-12, 2e-3, rho_s_near, rho_f, 0.05)
+    g_eff, a_b, _b_b, _, _ = falling_ball.start_up_parameters(2e-3, rho_s_near, rho_f, 0.05)
+    u_asym = g_eff * 1e-12 * (1.0 - 4.0 * a_b * math.sqrt(1e-12) / (3.0 * math.sqrt(math.pi)))
+    assert u_tiny < 0.0 and u_tiny == pytest.approx(u_asym, rel=1e-11)
+    # Near-critical moderate time matches Talbot Laplace inversion smoothly across Delta = 0
+    for dr in (-1e-10, 0.0, 1e-10):
+        rs = rho_f * (5.0 / 8.0 + dr)
+        u_ex = reference.basset_exact(0.02, 2e-3, rs, rho_f, 0.05)
+        u_tb = float(
+            reference.inverse_laplace_talbot(
+                lambda s, _rs=rs: reference.start_up_transform(s, 2e-3, _rs, rho_f, 0.05), 0.02
+            )[0]
+        )
+        assert u_ex == pytest.approx(u_tb, rel=1e-9)
+
+    # 4. Sampson orifice rim removable singularity (0, 0) -> 0.0
+    assert indexers.sampson_speed(0.0, 0.0) == 0.0
+    assert np.allclose(indexers.sampson_speed([0.0, 0.0], [0.0, 1.0]), [0.0, 1.5 / math.pi])
+    with pytest.raises(ValueError):
+        indexers.sampson_residual(0.0, 0.0)
+
+    # 5. Viscoelastic-solid equilibrium plateau consistency at omega = 0 vs omega -> 0+
+    t_sol = np.geomspace(1e-3, 18.0, 200)
+    g_sol = 500.0 + 1000.0 * np.exp(-t_sol / 0.5)
+    g0 = signals.moduli_from_relaxation(t_sol, g_sol, [0.0, 1e-7])
+    assert g0[0].real == pytest.approx(500.0, rel=1e-9)
+    assert g0[1].real == pytest.approx(500.0, rel=1e-6)
+
+    # 6. Smooth _log_sinh_over_c branch crossover at c = 0.05 & array Na_rim in heating_torque_ratio
+    assert abs(couette_limits._log_sinh_over_c(0.05 - 1e-12) - couette_limits._log_sinh_over_c(0.05 + 1e-12)) < 1e-12
+    ht_arr = couette_limits.heating_torque_ratio(np.array([0.0, 0.2]), geometry="cone")
+    assert ht_arr.shape == (2,) and ht_arr[0] == pytest.approx(1.0) and ht_arr[1] < 1.0
+
+    # 7. modulus_errors at delta = 0 and pi/2 without RuntimeWarning, and strain_controlled_correct S_raw == K guard
+    e_g1, e_g2 = signals.modulus_errors(0.0, 0.01, 0.002)
+    assert e_g1 == pytest.approx(0.01) and math.isinf(e_g2)
+    e90_1, e90_2 = signals.modulus_errors(0.5 * math.pi, 0.01, 0.002)
+    assert math.isinf(e90_1) and e90_2 == pytest.approx(0.01)
+    with pytest.raises(ValueError):
+        signals.strain_controlled_correct(100.0 + 0.0j, 100.0, 1e-5, 10.0)
+
+    # 8. Previously unexecuted public callables & open-tube / finite-needle falling_cylinder branches
+    assert couette.stress(0.01, 0.02, 0.05) == pytest.approx(0.01 / (2.0 * math.pi * 0.02**2 * 0.05))
+    with pytest.raises(ValueError):
+        couette.stress(0.01, 0.0, 0.05)
+    assert cone_plate.reynolds_number(1000.0, 10.0, 0.04, 0.025, 0.1) == pytest.approx(0.1)
+    assert squeeze.reynolds_number(1000.0, 1e-3, 0.01, 0.5) == pytest.approx(0.02)
+
+    assert falling_cylinder.drag_coefficient(0.5, closed=False) < falling_cylinder.drag_coefficient(0.5, closed=True)
+    x_fc = np.linspace(0.5, 1.0, 11)
+    vp_open = falling_cylinder.velocity_profile(x_fc, 0.5, closed=False)
+    assert vp_open[0] == pytest.approx(-1.0) and vp_open[-1] == pytest.approx(0.0)
+    assert falling_cylinder.wall_shear_stress(2e-3, 4e-3, 2000.0, 1000.0, closed=False) > 0.0
+    assert falling_cylinder.wall_shear_rate(2e-3, 4e-3, 0.01, closed=False) > 0.0
+    u_fin = falling_cylinder.fall_velocity(2e-3, 4e-3, 2000.0, 1000.0, 1.0, length=0.05, end_correction=0.6)
+    assert falling_cylinder.viscosity_from_fall(2e-3, 4e-3, 2000.0, 1000.0, u_fin, length=0.05, end_correction=0.6) == pytest.approx(1.0)
+
+    # 9. Domain & np.bool_ validation guards
+    with pytest.raises(ValueError):
+        falling_ball.terminal_velocity(np.bool_(True), 2500.0, 1000.0, 1.0)
+    with pytest.raises(ValueError):
+        normalforce.tilt_local_factor(1.0)
+    with pytest.raises(ValueError):
+        normalforce.squeeze_resistance(lambda r: np.ones_like(r), 0.02, 1.0, r_min=0.03)
+    with pytest.raises(ValueError):
+        biaxial.strain_limit(-0.1, 0.05)
+    with pytest.raises(ValueError):
+        indexers.spin_maxwell([0.0, 0.1], 1e-3, 100.0, 0.0, 1e-7, 0.1)
+    with pytest.raises(ValueError):
+        signals.sample_times(0.0, 2, 16)

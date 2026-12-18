@@ -18,7 +18,6 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.special import wofz
 
 from .falling_ball import G, start_up_parameters
 
@@ -31,25 +30,60 @@ def basset_exact(t, d, rho_s, rho_f, eta, g=G, added_mass=True):
     ``U(t) = g' [1/b + C z1 w(z1 sqrt t) + D z2 w(z2 sqrt t)]`` where
     ``w(x) = exp(x^2) erfc(-x)`` is evaluated as ``wofz(-1j x)``.
     """
+    from scipy.special import wofz
+
+    t_in = t
     t = np.asarray(t, dtype=float)
     if np.any(t <= 0.0):
         raise ValueError("basset_exact needs t > 0")
     g_eff, a, b, _, _ = start_up_parameters(d, rho_s, rho_f, eta, g, added_mass)
-    delta = a * a - 4.0 * b
-    if abs(delta) <= 1e-12 * max(a * a, 4.0 * b):
-        # Exact repeated-root limit z1 = z2 = -a / 2 (rho_s / rho_f = 5/8 or 9/8)
-        u = -0.5 * a * np.sqrt(t)
-        w = wofz(-1j * u).real
-        return g_eff / b * (1.0 + (2.0 * u * u - 1.0) * w + 2.0 / math.sqrt(math.pi) * u)
-    disc = np.sqrt(complex(delta))
-    z1 = 0.5 * (-a + disc)
-    z2 = 0.5 * (-a - disc)
-    C = 1.0 / (z1**2 * (z1 - z2))
-    D = 1.0 / (z2**2 * (z2 - z1))
-    w1 = wofz(-1j * z1 * np.sqrt(t))
-    w2 = wofz(-1j * z2 * np.sqrt(t))
-    U = g_eff * (1.0 / b + C * z1 * w1 + D * z2 * w2)
-    return U.real
+    st = np.sqrt(t)
+    xi = np.maximum(a * st, np.sqrt(b * t))
+    short = xi <= 0.25
+
+    out = np.empty_like(t, dtype=float)
+    if np.any(short):
+        # Cancellation-free convergent series in sqrt(t): U(t) = g' t sum_{m=0}^40 p_m t^{m/2} / Gamma(2 + m/2)
+        st_s = st[short]
+        p = np.empty(41, dtype=float)
+        p[0] = 1.0
+        p[1] = -a
+        for m in range(2, 41):
+            p[m] = -a * p[m - 1] - b * p[m - 2]
+        gam = np.array([math.gamma(2.0 + 0.5 * m) for m in range(41)], dtype=float)
+        coeffs = p / gam
+        # Horner evaluation in st_s
+        acc = np.zeros_like(st_s, dtype=float)
+        for c_m in coeffs[::-1]:
+            acc = acc * st_s + c_m
+        out[short] = g_eff * t[short] * acc
+
+    if np.any(~short):
+        st_l = st[~short]
+        delta = a * a - 4.0 * b
+        if abs(delta) <= 1e-6 * max(a * a, 4.0 * b) and a > 0.0:
+            # Smooth Cauchy contour residue integral around z0 = -a/2 enclosing both roots z1, z2 without 1/sqrt(delta)
+            n_c = 32
+            theta = 2.0 * math.pi * np.arange(n_c) / n_c
+            eit = np.exp(1j * theta)
+            r_c = max(0.05 * a, 4.0 * math.sqrt(abs(delta)))
+            zk = -0.5 * a + r_c * eit
+            # Shape: (..., n_c)
+            wk = wofz(-1j * st_l[..., None] * zk)
+            denom = zk * (r_c * r_c * eit * eit - 0.25 * delta)
+            res_sum = np.mean(r_c * eit * wk / denom, axis=-1).real
+            out[~short] = g_eff * (1.0 / b + res_sum)
+        else:
+            disc = np.sqrt(complex(delta))
+            z1 = 0.5 * (-a + disc)
+            z2 = 0.5 * (-a - disc)
+            C = 1.0 / (z1**2 * (z1 - z2))
+            D = 1.0 / (z2**2 * (z2 - z1))
+            w1 = wofz(-1j * z1 * st_l)
+            w2 = wofz(-1j * z2 * st_l)
+            out[~short] = (g_eff * (1.0 / b + C * z1 * w1 + D * z2 * w2)).real
+
+    return float(out) if np.ndim(t_in) == 0 else out
 
 
 def start_up_transform(s, d, rho_s, rho_f, eta, g=G, added_mass=True):

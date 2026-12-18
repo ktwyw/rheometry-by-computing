@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.1 (2026-12-18)
+
+Third-pass MyST rendering, numerical asymptotics, and companion-ecosystem parity release synchronizing `rheometry-by-computing` with `rheology-complex-fluids`.
+
+### MyST Book rendering, DOI links & scholarly tone
+- **Display-equation alignment & tag visibility:** Wrapped all wide multi-column `\qquad` and prose-bearing display equations across the 36 notebooks into `\begin{aligned} ... \end{aligned}` blocks and adjusted `docs/custom.css` (`3.25em` symmetric tag reserve), eliminating horizontal scrollbars and right-hand `(X.Y)` equation-tag clipping in MyST's article column.
+- **Explicit `DOI:` links & duplicate-bibliography suppression:** Formatted all 106 bare `https://doi.org/...` links across `docs/references.md`, `DATA_LICENSE.md`, and all 18 chapter `Suggested references` sections as explicit `[DOI: 10.xxxx/...](https://doi.org/10.xxxx/...)` links (with URL-encoded parentheses on Elsevier DOIs) and suppressed MyST's redundant auto-generated `.myst-bibliography` footer.
+- **Ecosystem parity & collegial headings:** Added bidirectional companion links to `rheology-complex-fluids` in `README.md` and `docs/intro.md`, standardized all 18 chapter diagnostic headings from `What to trust` to `Scope and validity`, refined remaining colloquial phrasing, and made `docs/*.md` GFM inline-math clean on GitHub.
+
+### Numerical asymptotics, validation & test coverage (`rheometrics`)
+- **Asymptotic & bracket hardening:** Tightened the initial upper bisection bracket in `couette.ellis_stress`, `capillary.ellis_wall_stress`, and `slit.ellis_wall_stress` using the power-law bound to eliminate `float64` overflow at large Ellis exponents $\alpha$; validated finite non-negative `end_correction` callbacks in `free_surface.melt_index_flow_rate`; added a cancellation-free $\sqrt{t}$ series and smooth Cauchy contour residue evaluation near $\Delta = a^2 - 4b \to 0$ (with lazy `wofz` import) in `reference.basset_exact`; resolved the removable $0/0$ orifice-rim limit in `indexers.sampson_speed`; unified $\omega = 0$ and $\omega \to 0^+$ viscoelastic-solid plateau detection in `signals.moduli_from_relaxation`; raised `couette_limits._log_sinh_over_c` Taylor crossover to $c < 0.05$ with the $c^6 / 2835$ Bernoulli term; guarded $\delta \in \{0, \pi/2\}$ in `signals.modulus_errors` and $S_{\mathrm{raw}} = K$ in `strain_controlled_correct`; aligned `rotor.simulate` RK4 substep density with `transducer.simulate`; and supported array `Na_rim` in `couette_limits.heating_torque_ratio`.
+- **Validation, CI & coverage:** Wired `rheometrics._validation` across `falling_ball`, `normalforce`, `indexers`, `biaxial`, and `signals`; added `OPENBLAS_NUM_THREADS: "1"` across CI test steps; and added direct unit tests for `couette.stress`, `cone_plate.reynolds_number`, `squeeze.reynolds_number`, and open-tube/finite-needle `falling_cylinder` modes.
+
 ## 1.2.0 (2026-12-17)
 
 Second-pass flagship polish release closing subtle numerical edge cases, aligning scientific/editorial prose and scholarly tone, tightening figure and animation aesthetics, curating the gallery, and bringing CI and companion-series parity to *Computational Rheology* trilogy standards.

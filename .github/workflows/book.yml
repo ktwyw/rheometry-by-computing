@@ -30,6 +30,7 @@ jobs:
       - name: Run full pytest suite before building book
         env:
           MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: "1"
         run: pytest -p no:cacheprovider -W error -q
 
   build:

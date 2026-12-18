@@ -17,6 +17,7 @@ import math
 
 import numpy as np
 
+from ._validation import as_int_param, as_real_array, as_real_float
 from .extension import _phi1
 from .falling_ball import G as G_ACC
 
@@ -88,7 +89,11 @@ def spin_newtonian(x, f_nozzle, eta, Q, v0, rho=0.0, g=G_ACC, gamma=0.0, substep
     Returns ``None`` if the tension cannot carry the fibre (the velocity would fall), and
     an infinite velocity if the fibre is drawn without limit.
     """
-    x_arr = np.asarray(x, dtype=float)
+    x_arr = as_real_array(x, "x", ndim=1, min_size=2, strictly_increasing=True)
+    eta = as_real_float(eta, "eta", positive=True)
+    Q = as_real_float(Q, "Q", positive=True)
+    v0 = as_real_float(v0, "v0", positive=True)
+    substeps = as_int_param(substeps, "substeps", min_value=1)
     n = x_arr.size
     lnv = math.log(v0)
     F = float(f_nozzle)
@@ -143,7 +148,12 @@ def spin_maxwell(x, f, G, lam, Q, v0, trr0=0.0, substeps=4):
     polymer stress at the nozzle, ``trr0``, carries the history of the liquid in the die.
     ``dv/dx = (tau_xx - tau_rr) / (lam (3 G + tau_xx + 2 tau_rr))``.
     """
-    x_arr = np.asarray(x, dtype=float)
+    x_arr = as_real_array(x, "x", ndim=1, min_size=2, strictly_increasing=True)
+    G = as_real_float(G, "G", positive=True)
+    lam = as_real_float(lam, "lam", positive=True)
+    Q = as_real_float(Q, "Q", positive=True)
+    v0 = as_real_float(v0, "v0", positive=True)
+    substeps = as_int_param(substeps, "substeps", min_value=1)
     n = x_arr.size
     lnv = math.log(v0)
     txx = f * v0 / Q + trr0
@@ -479,9 +489,13 @@ def sampson_speed(lam, zeta):
     ``z = R lam zeta``, ``r = R sqrt((1 + lam^2)(1 - zeta^2))``; the stream function is
     ``-(Q / 2 pi) zeta^3`` and the liquid moves along the hyperboloids ``zeta = const``.
     """
+    lam_in, zeta_in = lam, zeta
     lam = np.asarray(lam, dtype=float)
     zeta = np.asarray(zeta, dtype=float)
-    return 3.0 * zeta**2 / (2.0 * math.pi * np.sqrt((1.0 + lam**2) * (lam**2 + zeta**2)))
+    rim = (lam == 0.0) & (zeta == 0.0)
+    denom = np.sqrt((1.0 + lam**2) * np.where(rim, 1.0, lam**2 + zeta**2))
+    out = np.where(rim, 0.0, 3.0 * zeta**2 / (2.0 * math.pi * denom))
+    return float(out) if (np.ndim(lam_in) == 0 and np.ndim(zeta_in) == 0) else out
 
 
 def sampson_dissipation(points=200):
@@ -505,6 +519,11 @@ def sampson_dissipation(points=200):
 
 def sampson_residual(lam, zeta, h=1e-2):
     """``E^2(E^2 psi)`` over the size of its terms at a point, by finite differences (zero for creeping flow)."""
+    lam = as_real_float(lam, "lam")
+    zeta = as_real_float(zeta, "zeta")
+    h = as_real_float(h, "h", positive=True)
+    if lam * lam + zeta * zeta <= 0.0:
+        raise ValueError("(lam, zeta) cannot lie on the singular rim (0, 0)")
     def e2psi(a, b):
         return -6.0 * b * (1.0 - b**2) / (a**2 + b**2)       # E^2 of -zeta^3, times R^2 2 pi / Q
 

@@ -2,12 +2,12 @@ cff-version: 1.2.0
 message: "If you use this material, please cite it as below."
 type: software
 title: "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
-version: "1.2.0"
-date-released: "2026-12-17"
+version: "1.2.1"
+date-released: "2026-12-18"
 authors:
   - family-names: Wang
     given-names: Yanwei
-    affiliation: "Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University"
+    affiliation: "Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University, Astana, Kazakhstan"
     email: yanwei.wang@nu.edu.kz
     orcid: "https://orcid.org/0000-0002-8488-9833"
     website: "https://research.nu.edu.kz/en/persons/yanwei-wang/"

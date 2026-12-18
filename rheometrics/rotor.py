@@ -224,7 +224,7 @@ def simulate(t, motor_torque, I, b_solvent=0.0, modes=(), k=0.0, xi=0.0, substep
     if nm == 0:
         for i in range(n - 1):
             dt = float(t[i + 1] - t[i])
-            n_sub = max(int(substeps), math.ceil(dt * max_rate))
+            n_sub = max(int(substeps), math.ceil(4.0 * dt * max_rate))
             h = dt / n_sub
             h2, h6 = 0.5 * h, h / 6.0
             time = float(t[i])
@@ -264,7 +264,7 @@ def simulate(t, motor_torque, I, b_solvent=0.0, modes=(), k=0.0, xi=0.0, substep
 
     for i in range(n - 1):
         dt = float(t[i + 1] - t[i])
-        n_sub = max(int(substeps), math.ceil(dt * max_rate))
+        n_sub = max(int(substeps), math.ceil(4.0 * dt * max_rate))
         h = dt / n_sub
         h2, h6 = 0.5 * h, h / 6.0
         time = float(t[i])
