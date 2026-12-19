@@ -84,7 +84,7 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 
 ## Companion books
 
-- **Macosko companion on complex fluids:** [Rheology of Complex Fluids by Computing](https://github.com/ktwyw/rheology-complex-fluids) (suspensions, emulsions, colloids, fractal gels, polymer solutions, and entangled melts; Ch. 10–11)
+- **Macosko companions on constitutive laws & complex fluids:** [Rheology Constitutive Laws by Computing](https://github.com/ktwyw/rheology-constitutive-laws) (stress, finite deformation, viscous/plastic liquids, and linear & nonlinear viscoelasticity; Ch. 1–4) · [Rheology of Complex Fluids by Computing](https://github.com/ktwyw/rheology-complex-fluids) (suspensions, emulsions, colloids, fractal gels, polymer solutions, and entangled melts; Ch. 10–11)
 - **The Computational Rheology Trilogy:** [Volume I — Fundamentals](https://github.com/ktwyw/computational-rheology-fundamentals) · [Volume II — Applied](https://github.com/ktwyw/computational-rheology-applied) · [Volume III — Advanced](https://github.com/ktwyw/computational-rheology-advanced)
 - **Polymer processing & soft matter:** [sheet-die-design](https://github.com/ktwyw/sheet-die-design) · [screw-extrusion](https://github.com/ktwyw/screw-extrusion) · [melt-printing](https://github.com/ktwyw/melt-printing) · [onsager-variational-methods](https://github.com/ktwyw/onsager-variational-methods) · [engbayesopt](https://github.com/ktwyw/engbayesopt)
 
