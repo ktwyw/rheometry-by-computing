@@ -105,9 +105,9 @@ def apparent_rate_of_stress(tau_w, rate_of_stress, n_quad=64):
 def ellis_apparent_rate(tau_w, eta0, tau_half, alpha):
     """Apparent wall shear rate of an Ellis liquid, in closed form."""
     tau_w = np.asarray(tau_w, dtype=float)
-    safe = np.where(tau_w == 0.0, 1.0, tau_w)
-    out = np.where(tau_w == 0.0, 0.0, tau_w / eta0 * (1.0 + 4.0 / (alpha + 3.0) * (safe / tau_half) ** (alpha - 1.0)))
-    return float(out) if tau_w.ndim == 0 else out
+    safe = np.where(tau_w == 0.0, 1.0, np.abs(tau_w))
+    out = np.where(tau_w == 0.0, 0.0, tau_w / eta0 * (1.0 + 4.0 / (alpha + 3.0) * (safe / tau_half) ** (alpha - 1.0))) + 0.0
+    return float(out) + 0.0 if tau_w.ndim == 0 else out
 
 
 def ellis_wall_stress(rate_a, eta0, tau_half, alpha):

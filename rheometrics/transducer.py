@@ -16,6 +16,7 @@ import math
 
 import numpy as np
 
+from ._validation import as_real_array, as_real_float
 from .extension import _phi1
 
 
@@ -24,32 +25,55 @@ from .extension import _phi1
 # ---------------------------------------------------------------------------------------
 def cone_damping(R, beta, eta):
     """Torque per unit of relative angular velocity for a Newtonian sample, ``2 pi R^3 eta / (3 beta)``."""
-    return 2.0 * math.pi * R**3 * np.asarray(eta, dtype=float) / (3.0 * beta)
+    R_v = as_real_float(R, "R", positive=True)
+    beta_v = as_real_float(beta, "beta", positive=True)
+    eta_arr = as_real_array(eta, "eta", non_negative=True)
+    out = 2.0 * math.pi * R_v**3 * eta_arr / (3.0 * beta_v)
+    return float(out) + 0.0 if np.ndim(eta) == 0 else out
 
 
 def cone_stiffness(R, beta, G):
     """Torque per unit of relative angle for an elastic sample, ``2 pi R^3 G / (3 beta)``."""
-    return 2.0 * math.pi * R**3 * np.asarray(G, dtype=float) / (3.0 * beta)
+    R_v = as_real_float(R, "R", positive=True)
+    beta_v = as_real_float(beta, "beta", positive=True)
+    G_arr = as_real_array(G, "G", non_negative=True)
+    out = 2.0 * math.pi * R_v**3 * G_arr / (3.0 * beta_v)
+    return float(out) + 0.0 if np.ndim(G) == 0 else out
 
 
 def natural_frequency(K, I):
     """``sqrt(K / I)`` in rad/s."""
-    return math.sqrt(K / I)
+    K_v = as_real_float(K, "K", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    return math.sqrt(K_v / I_v)
 
 
 def damping_ratio(C, K, I, xi=0.0):
     """``(C + xi) / (2 sqrt(K I))``: below one the transducer rings, above one it creeps."""
-    return (np.asarray(C, dtype=float) + xi) / (2.0 * math.sqrt(K * I))
+    C_arr = as_real_array(C, "C", non_negative=True)
+    K_v = as_real_float(K, "K", positive=True)
+    I_v = as_real_float(I, "I", positive=True)
+    xi_v = as_real_float(xi, "xi", non_negative=True)
+    out = (C_arr + xi_v) / (2.0 * math.sqrt(K_v * I_v))
+    return float(out) + 0.0 if np.ndim(C) == 0 else out
 
 
 def critical_viscosity(R, beta, K, I, xi=0.0):
     """Viscosity of the sample at which the transducer is critically damped (zero if already overdamped by ``xi``)."""
-    return max(2.0 * math.sqrt(K * I) - xi, 0.0) * 3.0 * beta / (2.0 * math.pi * R**3)
+    R_v = as_real_float(R, "R", positive=True)
+    beta_v = as_real_float(beta, "beta", positive=True)
+    K_v = as_real_float(K, "K", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    xi_v = as_real_float(xi, "xi", non_negative=True)
+    return max(2.0 * math.sqrt(K_v * I_v) - xi_v, 0.0) * 3.0 * beta_v / (2.0 * math.pi * R_v**3)
 
 
 def viscous_time(C, K):
     """Time constant ``C / K`` of a transducer without inertia loaded by a viscous sample."""
-    return np.asarray(C, dtype=float) / K
+    C_arr = as_real_array(C, "C", non_negative=True)
+    K_v = as_real_float(K, "K", positive=True)
+    out = C_arr / K_v
+    return float(out) + 0.0 if np.ndim(C) == 0 else out
 
 
 # ---------------------------------------------------------------------------------------
@@ -57,27 +81,40 @@ def viscous_time(C, K):
 # ---------------------------------------------------------------------------------------
 def free_twist(t, theta0, rate0, c, K, I):
     """Twist after the drive has stopped, from the twist ``theta0`` and its rate ``rate0`` at ``t = 0``."""
-    t = np.asarray(t, dtype=float)
-    a = c / (2.0 * I)
-    disc = a * a - K / I
+    t_arr = as_real_array(t, "t", non_negative=True)
+    th0 = as_real_float(theta0, "theta0")
+    r0 = as_real_float(rate0, "rate0")
+    c_v = as_real_float(c, "c", non_negative=True)
+    K_v = as_real_float(K, "K", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    a = c_v / (2.0 * I_v)
+    disc = a * a - K_v / I_v
     if disc < 0.0:
         w = math.sqrt(-disc)
-        return np.exp(-a * t) * (theta0 * np.cos(w * t) + (rate0 + a * theta0) / w * np.sin(w * t))
-    if disc == 0.0:
-        return np.exp(-a * t) * (theta0 + (rate0 + a * theta0) * t)
-    s = math.sqrt(disc)
-    s2 = -a - s
-    s1 = (K / I) / s2                                # rationalized to avoid cancellation when a^2 >> K/I
-    return np.exp(s1 * t) * (theta0 + (rate0 - s1 * theta0) * t * _phi1((s1 - s2) * t))
+        out = np.exp(-a * t_arr) * (th0 * np.cos(w * t_arr) + (r0 + a * th0) / w * np.sin(w * t_arr))
+    elif disc == 0.0:
+        out = np.exp(-a * t_arr) * (th0 + (r0 + a * th0) * t_arr)
+    else:
+        s = math.sqrt(disc)
+        s2 = -a - s
+        s1 = (K_v / I_v) / s2 if s2 != 0.0 else 0.0
+        out = np.exp(s1 * t_arr) * (th0 + (r0 - s1 * th0) * t_arr * _phi1((s1 - s2) * t_arr))
+    return float(out) + 0.0 if np.ndim(t) == 0 else out
 
 
 def settling_time(c, K, I, fraction=0.01):
     """Time for the slowest part of the free response to fall to ``fraction``: ``ln(1/fraction)`` over the slowest decay rate."""
-    c = np.asarray(c, dtype=float)
-    a = c / (2.0 * I)
-    disc = a * a - K / I
-    slow = np.where(disc < 0.0, a, 2.0 * (K / I) / (2.0 * (a + np.sqrt(np.maximum(disc, 0.0)))))
-    return math.log(1.0 / fraction) / slow
+    c_arr = as_real_array(c, "c", positive=True)
+    K_v = as_real_float(K, "K", positive=True)
+    I_v = as_real_float(I, "I", positive=True)
+    frac = as_real_float(fraction, "fraction", positive=True)
+    if frac >= 1.0:
+        raise ValueError("fraction must lie in (0, 1)")
+    a = c_arr / (2.0 * I_v)
+    disc = a * a - K_v / I_v
+    slow = np.where(disc < 0.0, a, (K_v / I_v) / (a + np.sqrt(np.maximum(disc, 0.0))))
+    out = math.log(1.0 / frac) / slow
+    return float(out) + 0.0 if np.ndim(c) == 0 else out
 
 
 # ---------------------------------------------------------------------------------------

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 (2026-12-20)
+
+Fourth-pass numerical asymptotics, complete CrossRef DOI bibliography, MyST equation/sidebar polish, and Macosko trilogy parity release.
+
+- **Controlled-stress rotor, transducer & Ellis asymptotics (`rheometrics.rotor`, `transducer`, `couette`, `capillary`, `slit`, `cone_plate`, `plotting`):** eliminated `ZeroDivisionError` at $k = 0$ and 202% weak-spring / short-time cancellation in `rotor.creep_kelvin_voigt` via a 16-term short-time Taylor recurrence and $\phi_1$-difference overdamped evaluation; reformulated `rotor.step_velocity`, `step_angle`, and `loop_velocity` via $\phi_1$ and $\phi_2$ Boltzmann superposition so weak and zero damping $b \ge 0$ never cancel or divide by zero; preserved odd sign symmetry for negative shear stresses in `couette.ellis_rate`, `capillary.ellis_apparent_rate`, and `slit.ellis_apparent_rate`; lowered `cone_plate.torque_ratio_gap_error` series crossover to $\delta > 2$ (60 terms, matching `normalforce.gap_offset_factor`); wired `rheometrics._validation` across `rotor`, `transducer`, and `plotting` (fixing `transducer.settling_time` zero-divide warnings); and added explicit pure-white facecolors in `plotting.use_style()`.
+- **Complete CrossRef DOIs, figures, MyST equations & trilogy parity (`docs/references.md`, `notebooks/`, `solutions/`, `myst.yml`, `tests/`):** backfilled verified CrossRef DOIs across all journal articles in `docs/references.md` and chapter `Suggested references` sections (with URL-encoded Elsevier `10.1016` parentheses); cleared the `(a)` panel-label collision in Chapter 3 (`ch03_fig1`), added explicit uncorrected vs. corrected legend keys in Chapter 10 (`ch10_fig3`), and added the $\beta^{-3}$ power-law `slope_triangle` in Chapter 16 (`ch16_fig1`); wrapped the 12 remaining wide display equations under 480 px; repaired 10 notebook GFM inline-math tokens (`Pa$^{-1}$`, `%`-in-`$`, `)_`) and enabled notebook-level GFM checks in `tests/test_notebooks.py`; shortened `myst.yml` sidebar titles to clean single-line Title Case; and standardized author contact metadata across all three Macosko companion volumes.
+
 ## 1.2.1 (2026-12-18)
 
 Third-pass MyST rendering, numerical asymptotics, and companion-ecosystem parity release synchronizing `rheometry-by-computing` with `rheology-complex-fluids`.

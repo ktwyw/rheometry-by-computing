@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rheometrics"
-version = "1.2.1"
+version = "1.2.2"
 description = "Rheometry by Computing: executed notebooks on the measurement and correction of rheological data"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE", "DATA_LICENSE.md"]
-authors = [{ name = "Yanwei Wang", email = "yanwei.wang@nu.edu.kz" }]
+authors = [{ name = "Yanwei Wang", email = "wangyanwei@gmail.com" }]
 keywords = [
     "rheometry",
     "rheology",

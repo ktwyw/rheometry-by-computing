@@ -34,7 +34,7 @@ Or browse all 36 executed notebooks directly on the [live Jupyter Book site](htt
 
 ## Status
 
-Complete (release `1.2.1`): all 18 chapter notebooks and 18 worked-solution notebooks (72 exercises) are executed in fresh kernels at 180 DPI and verified against independent analytical, numerical Stokes, finite-difference, finite-volume, sparse 2-D Reynolds, and Monte Carlo checks.
+Complete (release `1.2.2`): all 18 chapter notebooks and 18 worked-solution notebooks (72 exercises) are executed in fresh kernels at 180 DPI and verified against independent analytical, numerical Stokes, finite-difference, finite-volume, sparse 2-D Reynolds, and Monte Carlo checks.
 
 ## What the checks show
 
@@ -257,7 +257,7 @@ Corrections, additional textbook checks, and suggestions are welcome through the
 ## Author
 
 Yanwei Wang · Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University, Astana, Kazakhstan  
-[yanwei.wang@nu.edu.kz](mailto:yanwei.wang@nu.edu.kz) · [NU Research Portal](https://research.nu.edu.kz/en/persons/yanwei-wang/) · ORCID [0000-0002-8488-9833](https://orcid.org/0000-0002-8488-9833) · GitHub [@ktwyw](https://github.com/ktwyw)
+[wangyanwei@gmail.com](mailto:wangyanwei@gmail.com) · [NU Research Portal](https://research.nu.edu.kz/en/persons/yanwei-wang/) · ORCID [0000-0002-8488-9833](https://orcid.org/0000-0002-8488-9833) · GitHub [@ktwyw](https://github.com/ktwyw)
 
 ## Citing
 
@@ -267,7 +267,7 @@ If you use this book or `rheometrics` in teaching or research, please cite it us
 @software{wang2026rheometry,
   author  = {Wang, Yanwei},
   title   = {Rheometry by Computing},
-  version = {1.2.1},
+  version = {1.2.2},
   year    = {2026},
   url     = {https://github.com/ktwyw/rheometry-by-computing}
 }

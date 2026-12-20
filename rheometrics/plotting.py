@@ -15,6 +15,8 @@ import numpy as np
 from cycler import cycler
 from matplotlib.colors import LinearSegmentedColormap
 
+from ._validation import as_int_param, as_real_float
+
 # 14-stop diverging RGB palette adapted from Josey, S. A. et al., Nature 636, 635-639 (2024)
 # (cool plum -> indigo -> cobalt -> cerulean -> pale ice -> pale peach -> coral -> crimson -> carmine).
 JOSEY_RGB = (
@@ -123,9 +125,13 @@ def palette(n: int) -> list[str]:
 
 def use_style(dpi: int = 180) -> None:
     """Configure Matplotlib with boxed axes, inward 4-side ticks, constrained layout, and Josey 2024 colors."""
+    dpi_val = as_int_param(dpi, "dpi", min_value=36)
     mpl.rcParams.update({
-        "figure.dpi": dpi,
+        "figure.dpi": dpi_val,
         "savefig.dpi": 200,
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "savefig.facecolor": "white",
         "figure.constrained_layout.use": True,
         "axes.prop_cycle": cycler(color=LINE_CYCLE),
         "image.cmap": "josey2024",
@@ -181,16 +187,10 @@ def slope_triangle(
     color: str = "#555555",
 ) -> None:
     """Draw a compact power-law slope triangle on log-log axes anchored at ``(x0, y0)``."""
-    if not (
-        np.isfinite(x0)
-        and x0 > 0.0
-        and np.isfinite(y0)
-        and y0 > 0.0
-        and np.isfinite(slope)
-        and np.isfinite(width_decades)
-        and width_decades > 0.0
-    ):
-        raise ValueError("x0, y0, width_decades must be positive finite numbers and slope finite")
+    x0 = as_real_float(x0, "x0", positive=True)
+    y0 = as_real_float(y0, "y0", positive=True)
+    slope = as_real_float(slope, "slope")
+    width_decades = as_real_float(width_decades, "width_decades", positive=True)
     x1 = x0 * (10.0 ** width_decades)
     y1 = y0 * (10.0 ** (slope * width_decades))
     tx = float(np.sqrt(x0 * x1))
@@ -230,9 +230,11 @@ def slope_triangle(
 
 def figure(nrows: int = 1, ncols: int = 1, width: float = 6.6, height: float = 2.8, **kw):
     """Return ``(fig, axes)`` in the book's standard publication size (at most 2 panels per row)."""
-    if isinstance(nrows, bool) or not isinstance(nrows, int) or nrows < 1:
-        raise ValueError("nrows must be an integer >= 1")
-    if isinstance(ncols, bool) or not isinstance(ncols, int) or ncols not in (1, 2):
+    nrows = as_int_param(nrows, "nrows", min_value=1)
+    ncols = as_int_param(ncols, "ncols", min_value=1)
+    if ncols not in (1, 2):
         raise ValueError("ncols must be 1 or 2 (never more than two panels in a row)")
+    width = as_real_float(width, "width", positive=True)
+    height = as_real_float(height, "height", positive=True)
     figsize = kw.pop("figsize", (width, height))
-    return plt.subplots(nrows, ncols, figsize=figsize, **kw)
+    return plt.subplots(nrows, ncols, figsize=figsize, facecolor="white", **kw)

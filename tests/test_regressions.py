@@ -39,12 +39,11 @@ from rheometrics import (
 # Package contract: version, lazy submodules, and pure-NumPy core isolation
 # ---------------------------------------------------------------------------------------
 def test_pure_numpy_core_isolation_and_version():
-    assert rheometrics.__version__ == "1.2.1"
+    assert rheometrics.__version__ == "1.2.2"
     code = (
-        "import sys, rheometrics; "
-        "assert 'scipy' not in sys.modules, 'scipy leaked into core import'; "
-        "assert 'matplotlib' not in sys.modules, 'matplotlib leaked into core import'; "
-        "assert rheometrics.__version__ == '1.2.1'"
+        "import sys; sys.modules['scipy'] = None; sys.modules['matplotlib'] = None; "
+        "import rheometrics; "
+        "assert rheometrics.__version__ == '1.2.2'"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -714,3 +713,35 @@ def test_v121_asymptotics_validation_and_full_callable_coverage():
         indexers.spin_maxwell([0.0, 0.1], 1e-3, 100.0, 0.0, 1e-7, 0.1)
     with pytest.raises(ValueError):
         signals.sample_times(0.0, 2, 16)
+
+
+def test_v1_2_2_rotor_weak_spring_weak_damping_negative_ellis_and_validation():
+    # B-C1: rotor.creep_kelvin_voigt at k = 0, small k = 1e-16, and small t = 1e-9 across under/critical/overdamped
+    assert rotor.creep_kelvin_voigt(1.0, 1.0, 0.0, 1.0, 1.0) == pytest.approx(rotor.step_angle(1.0, 1.0, 1.0, 1.0), rel=1e-13)
+    assert rotor.creep_kelvin_voigt(1.0, 1.0, 1e-16, 1.0, 1.0) == pytest.approx(math.exp(-1.0), rel=1e-12)
+    for k_val, b_val in ((4.0, 1.0), (1.0, 2.0), (0.1, 2.0)):
+        assert rotor.creep_kelvin_voigt(1e-9, 2.0, k_val, b_val, 1.0) == pytest.approx(1e-18, rel=1e-8)
+
+    # B-C2: rotor.loop_velocity, step_velocity, step_angle at weak and zero damping b
+    assert rotor.step_velocity(2.0, 3.0, 0.0, 1.5) == pytest.approx(4.0, rel=1e-14)
+    assert rotor.step_angle(2.0, 3.0, 0.0, 1.5) == pytest.approx(4.0, rel=1e-14)
+    assert rotor.loop_velocity(1.5, 1.0, 1.0, 1e-8, 1.0) == pytest.approx(0.875, rel=1e-7)
+    assert rotor.loop_velocity(2.0, 1.0, 1.0, 0.0, 1.0) == pytest.approx(1.0, rel=1e-13)
+
+    # B-H1 & B-M3: negative-stress Ellis odd symmetry & cone_plate.torque_ratio_gap_error at delta in (2, 10)
+    assert couette.ellis_rate(-50.0, 100.0, 25.0, 2.5) == pytest.approx(-couette.ellis_rate(50.0, 100.0, 25.0, 2.5))
+    assert capillary.ellis_apparent_rate(-50.0, 100.0, 25.0, 2.5) == pytest.approx(-capillary.ellis_apparent_rate(50.0, 100.0, 25.0, 2.5))
+    assert slit.ellis_apparent_rate(-50.0, 100.0, 25.0, 2.5) == pytest.approx(-slit.ellis_apparent_rate(50.0, 100.0, 25.0, 2.5))
+    assert cone_plate.torque_ratio_gap_error(8.0) == pytest.approx(normalforce.gap_offset_factor(8.0), rel=1e-14)
+
+    # B-H2: validation guards in rotor, transducer, and plotting
+    for bad in (
+        lambda: rotor.disk_factor(-1.0, 1e-3),
+        lambda: rotor.creep_kelvin_voigt(1.0, 1.0, -0.1, 1.0, 1.0),
+        lambda: transducer.settling_time(0.0, 1.0, 1e-4),
+        lambda: transducer.settling_time(1.0, 1.0, 1e-4, fraction=1.0),
+        lambda: rheometrics.plotting.slope_triangle(None, True, 1.0, 1.0),
+        lambda: rheometrics.plotting.figure(1, 1, width=-1.0),
+    ):
+        with pytest.raises(ValueError):
+            bad()

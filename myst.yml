@@ -12,7 +12,7 @@ project:
     - learning by computing
   authors:
     - name: Yanwei Wang
-      email: yanwei.wang@nu.edu.kz
+      email: wangyanwei@gmail.com
       orcid: 0000-0002-8488-9833
       url: https://research.nu.edu.kz/en/persons/yanwei-wang/
       affiliations:
@@ -34,91 +34,91 @@ project:
     - title: "Part I — Drag Flows"
       children:
         - file: notebooks/part1_drag_flows/01_falling_ball.ipynb
-          title: "01 · Falling ball"
+          title: "01 · Falling Ball"
         - file: notebooks/part1_drag_flows/02_sliding_plate_falling_cylinder.ipynb
-          title: "02 · Sliding plate & cylinder"
+          title: "02 · Plate & Needle"
         - file: notebooks/part1_drag_flows/03_concentric_cylinders.ipynb
-          title: "03 · Concentric cylinders"
+          title: "03 · Concentric Cylinders"
         - file: notebooks/part1_drag_flows/04_couette_limits.ipynb
-          title: "04 · Couette limits"
+          title: "04 · Couette Limits"
         - file: notebooks/part1_drag_flows/05_cone_and_plate.ipynb
-          title: "05 · Cone and plate"
+          title: "05 · Cone and Plate"
         - file: notebooks/part1_drag_flows/06_parallel_disks.ipynb
-          title: "06 · Parallel disks"
-    - title: "Part II — Pressure & Free Surfaces"
+          title: "06 · Parallel Disks"
+    - title: "Part II — Pressure Flows"
       children:
         - file: notebooks/part2_pressure_flows/07_capillary.ipynb
-          title: "07 · Capillary rheometer"
+          title: "07 · Capillary Rheometer"
         - file: notebooks/part2_pressure_flows/08_slit.ipynb
-          title: "08 · Slit rheometer"
+          title: "08 · Slit Rheometer"
         - file: notebooks/part2_pressure_flows/09_annular_squeeze.ipynb
-          title: "09 · Annular & squeezing flows"
+          title: "09 · Annulus & Squeeze"
         - file: notebooks/part2_pressure_flows/10_comparison.ipynb
-          title: "10 · Comparing shear methods"
+          title: "10 · Shear Comparison"
         - file: notebooks/part2_pressure_flows/11_free_surfaces.ipynb
-          title: "11 · Free surfaces & indexers"
+          title: "11 · Free Surfaces"
     - title: "Part III — Extensional Flows"
       children:
         - file: notebooks/part3_extension/12_filament.ipynb
-          title: "12 · Pulling a filament"
+          title: "12 · Pulling a Filament"
         - file: notebooks/part3_extension/13_biaxial.ipynb
-          title: "13 · Lubricated squeezing"
+          title: "13 · Lubricated Squeeze"
         - file: notebooks/part3_extension/14_indexers.ipynb
-          title: "14 · Extensional indexers"
-    - title: "Part IV — Instrument & Signals"
+          title: "14 · Extensional Indexers"
+    - title: "Part IV — Signals & Rotor"
       children:
         - file: notebooks/part4_instrument/15_transducer.ipynb
-          title: "15 · Torque transducer"
+          title: "15 · Torque Transducer"
         - file: notebooks/part4_instrument/16_normal_force.ipynb
-          title: "16 · Normal force & the gap"
+          title: "16 · Normal Force & Gap"
         - file: notebooks/part4_instrument/17_rotor.ipynb
-          title: "17 · Rotor inertia"
+          title: "17 · Rotor Inertia"
         - file: notebooks/part4_instrument/18_signals.ipynb
-          title: "18 · From signals to G' and G''"
+          title: "18 · Dynamic Signals"
     - title: "Worked Solutions"
       children:
         - file: solutions/part1_drag_flows/01_solutions.ipynb
-          title: "Sol 01 · Falling ball"
+          title: "Sol 01 · Falling Ball"
         - file: solutions/part1_drag_flows/02_solutions.ipynb
-          title: "Sol 02 · Sliding plate & cylinder"
+          title: "Sol 02 · Plate & Needle"
         - file: solutions/part1_drag_flows/03_solutions.ipynb
-          title: "Sol 03 · Concentric cylinders"
+          title: "Sol 03 · Couette Flow"
         - file: solutions/part1_drag_flows/04_solutions.ipynb
-          title: "Sol 04 · Couette limits"
+          title: "Sol 04 · Couette Limits"
         - file: solutions/part1_drag_flows/05_solutions.ipynb
-          title: "Sol 05 · Cone and plate"
+          title: "Sol 05 · Cone and Plate"
         - file: solutions/part1_drag_flows/06_solutions.ipynb
-          title: "Sol 06 · Parallel disks"
+          title: "Sol 06 · Parallel Disks"
         - file: solutions/part2_pressure_flows/07_solutions.ipynb
-          title: "Sol 07 · Capillary rheometer"
+          title: "Sol 07 · Capillary"
         - file: solutions/part2_pressure_flows/08_solutions.ipynb
-          title: "Sol 08 · Slit rheometer"
+          title: "Sol 08 · Slit Flow"
         - file: solutions/part2_pressure_flows/09_solutions.ipynb
-          title: "Sol 09 · Annular & squeezing flows"
+          title: "Sol 09 · Squeeze Flow"
         - file: solutions/part2_pressure_flows/10_solutions.ipynb
-          title: "Sol 10 · Comparing shear methods"
+          title: "Sol 10 · Shear Methods"
         - file: solutions/part2_pressure_flows/11_solutions.ipynb
-          title: "Sol 11 · Free surfaces & indexers"
+          title: "Sol 11 · Free Surfaces"
         - file: solutions/part3_extension/12_solutions.ipynb
-          title: "Sol 12 · Pulling a filament"
+          title: "Sol 12 · Filament"
         - file: solutions/part3_extension/13_solutions.ipynb
-          title: "Sol 13 · Lubricated squeezing"
+          title: "Sol 13 · Biaxial Flow"
         - file: solutions/part3_extension/14_solutions.ipynb
-          title: "Sol 14 · Extensional indexers"
+          title: "Sol 14 · Indexers"
         - file: solutions/part4_instrument/15_solutions.ipynb
-          title: "Sol 15 · Torque transducer"
+          title: "Sol 15 · Transducer"
         - file: solutions/part4_instrument/16_solutions.ipynb
-          title: "Sol 16 · Normal force & the gap"
+          title: "Sol 16 · Normal Force"
         - file: solutions/part4_instrument/17_solutions.ipynb
-          title: "Sol 17 · Rotor inertia"
+          title: "Sol 17 · Rotor Inertia"
         - file: solutions/part4_instrument/18_solutions.ipynb
-          title: "Sol 18 · From signals to G' and G''"
+          title: "Sol 18 · Signals"
     - title: "Appendices"
       children:
         - file: docs/notation.md
           title: "Notation"
         - file: docs/errata_check.md
-          title: "Independent checks"
+          title: "Independent Checks"
         - file: docs/references.md
           title: "References"
 site:

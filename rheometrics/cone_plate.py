@@ -113,9 +113,9 @@ def torque_ratio_gap_error(delta):
     d = np.asarray(delta, dtype=float)
     if np.any(~np.isfinite(d)) or np.any(d < 0.0):
         raise ValueError("delta must be non-negative and finite")
-    large = d > 10.0
-    u = 1.0 / np.where(large, d, 10.0)
-    k = np.arange(15, dtype=float)
+    large = d > 2.0
+    u = 1.0 / np.where(large, d, 2.0)
+    k = np.arange(60, dtype=float)
     series = 3.0 * np.sum(((-1.0) ** k / (k + 4.0)) * (u[..., None] ** (k + 1.0)), axis=-1)
     safe = np.where((d == 0.0) | large, 1.0, d)
     exact = 3.0 * (1.0 / 3.0 - safe / 2.0 + safe**2 - safe**3 * np.log1p(1.0 / safe))

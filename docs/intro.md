@@ -90,6 +90,6 @@ A rheometer records torques, forces, pressures, and displacements; viscosities, 
 
 ## Author & license
 
-**Yanwei Wang** · Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University, Astana, Kazakhstan · [yanwei.wang@nu.edu.kz](mailto:yanwei.wang@nu.edu.kz) · [NU Research Portal](https://research.nu.edu.kz/en/persons/yanwei-wang/) · ORCID [0000-0002-8488-9833](https://orcid.org/0000-0002-8488-9833) · GitHub [@ktwyw](https://github.com/ktwyw)
+**Yanwei Wang** · Department of Chemical and Materials Engineering, School of Engineering, Nazarbayev University, Astana, Kazakhstan · [wangyanwei@gmail.com](mailto:wangyanwei@gmail.com) · [NU Research Portal](https://research.nu.edu.kz/en/persons/yanwei-wang/) · ORCID [0000-0002-8488-9833](https://orcid.org/0000-0002-8488-9833) · GitHub [@ktwyw](https://github.com/ktwyw)
 
 Source repository: [github.com/ktwyw/rheometry-by-computing](https://github.com/ktwyw/rheometry-by-computing). Code is licensed under the [MIT License](https://github.com/ktwyw/rheometry-by-computing/blob/main/LICENSE); text, figures, animations, and notebook outputs are licensed under [CC BY 4.0](https://github.com/ktwyw/rheometry-by-computing/blob/main/DATA_LICENSE.md).

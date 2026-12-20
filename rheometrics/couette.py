@@ -174,10 +174,10 @@ def rate_from_data(tau_bob, Omega, kappa, method="series", terms=None):
 
 
 def ellis_rate(tau, eta0, tau_half, alpha):
-    """Flow curve of the Ellis model, ``rate = (tau / eta0) (1 + (tau / tau_half)^(alpha - 1))``."""
+    """Flow curve of the Ellis model, ``rate = (tau / eta0) (1 + (|tau| / tau_half)^(alpha - 1))``."""
     tau = np.asarray(tau, dtype=float)
-    safe = np.where(tau == 0.0, 1.0, tau)
-    return np.where(tau == 0.0, 0.0, tau / eta0 * (1.0 + (safe / tau_half) ** (alpha - 1.0)))
+    safe = np.where(tau == 0.0, 1.0, np.abs(tau))
+    return np.where(tau == 0.0, 0.0, tau / eta0 * (1.0 + (safe / tau_half) ** (alpha - 1.0))) + 0.0
 
 
 def bingham_rate(tau, tau_y, eta_p):

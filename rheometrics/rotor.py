@@ -15,7 +15,19 @@ import math
 
 import numpy as np
 
+from ._validation import as_real_array, as_real_float
 from .extension import _phi1
+
+
+def _phi2(z):
+    """Cancellation-free ``(exp(z) - 1 - z) / z^2`` for scalar or array ``z``."""
+    z_arr = np.asarray(z, dtype=float)
+    small = np.abs(z_arr) < 1e-2
+    zs = np.where(small, z_arr, 0.0)
+    taylor = 0.5 + zs * (1.0 / 6.0 + zs * (1.0 / 24.0 + zs * (1.0 / 120.0 + zs / 720.0)))
+    safe_z = np.where(small, 1.0, z_arr)
+    exact = (np.expm1(safe_z) - safe_z) / (safe_z * safe_z)
+    return np.where(small, taylor, exact) + 0.0
 
 
 # ---------------------------------------------------------------------------------------
@@ -23,39 +35,65 @@ from .extension import _phi1
 # ---------------------------------------------------------------------------------------
 def disk_factor(R, h):
     """``pi R^4 / (2 h)``: torque of parallel disks per unit of modulus and angle (or viscosity and angular velocity)."""
-    return math.pi * R**4 / (2.0 * h)
+    R_v = as_real_float(R, "R", positive=True)
+    h_v = as_real_float(h, "h", positive=True)
+    return math.pi * R_v**4 / (2.0 * h_v)
 
 
 def cone_factor(R, beta):
     """``2 pi R^3 / (3 beta)``: the same for a cone and plate."""
-    return 2.0 * math.pi * R**3 / (3.0 * beta)
+    R_v = as_real_float(R, "R", positive=True)
+    beta_v = as_real_float(beta, "beta", positive=True)
+    return 2.0 * math.pi * R_v**3 / (3.0 * beta_v)
 
 
 def inertia_time(I, b):
     """``I / b``, the time in which the rotor approaches its steady speed on a Newtonian sample of coefficient ``b``."""
-    return I / np.asarray(b, dtype=float)
+    I_v = as_real_float(I, "I", positive=True)
+    b_arr = as_real_array(b, "b", positive=True)
+    out = I_v / b_arr
+    return float(out) if np.ndim(b) == 0 else out
 
 
 # ---------------------------------------------------------------------------------------
 # Newtonian sample: I w' + b w = M(t)
 # ---------------------------------------------------------------------------------------
 def step_velocity(t, M, b, I):
-    """Angular velocity after a step of the torque, ``(M / b)(1 - exp(-t / t_I))``."""
-    return M / b * (-np.expm1(-np.asarray(t, dtype=float) * b / I))
+    """Angular velocity after a step of the torque, ``(M / b)(1 - exp(-t / t_I))`` (exact for ``b >= 0``)."""
+    t_arr = as_real_array(t, "t", non_negative=True)
+    M_v = as_real_float(M, "M")
+    b_v = as_real_float(b, "b", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    if b_v == 0.0:
+        out = (M_v / I_v) * t_arr + 0.0
+    else:
+        x = b_v * t_arr / I_v
+        small = x <= 1.0
+        ts = np.where(small, t_arr, 0.0)
+        out = np.where(small, (M_v / I_v) * ts * _phi1(np.minimum(x, 1.0)), (M_v / b_v) * (-np.expm1(-np.where(small, 1.0, x)))) + 0.0
+    return float(out) + 0.0 if np.ndim(t) == 0 else out
 
 
 def step_angle(t, M, b, I):
-    """Angle after a step of the torque, ``(M / b)[t - t_I (1 - exp(-t / t_I))]``."""
-    t_arr = np.asarray(t, dtype=float)
-    ti = I / b
-    x = t_arr / ti
-    small = np.abs(x) < 1e-3
-    xs = np.where(small, x, 0.0)
-    taylor = ti * xs * xs * (0.5 - xs * (1.0 / 6.0 - xs * (1.0 / 24.0 - xs / 120.0)))
-    safe_x = np.where(small, 1.0, x)
-    exact = ti * (safe_x + np.expm1(-safe_x))
-    out = (M / b) * np.where(small, taylor, exact)
-    return out if np.ndim(t) else float(out)
+    """Angle after a step of the torque, ``(M / b)[t - t_I (1 - exp(-t / t_I))]`` (exact for ``b >= 0``)."""
+    t_arr = as_real_array(t, "t", non_negative=True)
+    M_v = as_real_float(M, "M")
+    b_v = as_real_float(b, "b", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    if b_v == 0.0:
+        out = 0.5 * (M_v / I_v) * t_arr**2 + 0.0
+    else:
+        x = b_v * t_arr / I_v
+        small = x <= 1.0
+        ts = np.where(small, t_arr, 0.0)
+        safe_x = np.where(small, 1.0, x)
+        ti = I_v / b_v
+        out = np.where(
+            small,
+            (M_v / I_v) * ts * ts * _phi2(-np.minimum(x, 1.0)),
+            (M_v / b_v) * ti * (safe_x + np.expm1(-safe_x)),
+        ) + 0.0
+    return float(out) + 0.0 if np.ndim(t) == 0 else out
 
 
 def ramp_velocity(t, slope, b, I):
@@ -65,19 +103,22 @@ def ramp_velocity(t, slope, b, I):
 
 def loop_velocity(t, slope, t_up, b, I):
     """Angular velocity for a torque that rises as ``slope * t`` until ``t_up``, falls back to zero at ``2 t_up``, and stays zero thereafter."""
-    t_arr = np.asarray(t, dtype=float)
-    ti = I / b
-    t_up_f = float(t_up)
-    up = ramp_velocity(np.clip(t_arr, 0.0, t_up_f), slope, b, I)
-    s = np.clip(t_arr - t_up_f, 0.0, t_up_f)
-    w_turn = float(ramp_velocity(t_up_f, slope, b, I))
-    # falling branch: I w' + b w = slope (t_up - s), w(0) = w_turn
-    particular = slope / b * (t_up_f - s + ti)
-    down = particular + (w_turn - slope / b * (t_up_f + ti)) * np.exp(-s / ti)
-    w_end = slope / b * ti + (w_turn - slope / b * (t_up_f + ti)) * math.exp(-t_up_f / ti)
-    tail = w_end * np.exp(-np.maximum(t_arr - 2.0 * t_up_f, 0.0) / ti)
-    out = np.where(t_arr <= 0.0, 0.0, np.where(t_arr <= t_up_f, up, np.where(t_arr <= 2.0 * t_up_f, down, tail)))
-    return out if np.ndim(t) else float(out)
+    t_arr = as_real_array(t, "t")
+    slope_v = as_real_float(slope, "slope")
+    t_up_f = as_real_float(t_up, "t_up", positive=True)
+    b_v = as_real_float(b, "b", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+
+    t_pos = np.maximum(t_arr, 0.0)
+    t_mid = np.clip(t_arr, 0.0, 2.0 * t_up_f)
+    # Exact Boltzmann superposition on [0, 2*t_up]: avoids O(I/b^2) cancellation for weak/zero damping
+    r0 = np.asarray(ramp_velocity(t_mid, slope_v, b_v, I_v), dtype=float)
+    r1 = np.asarray(ramp_velocity(np.maximum(t_mid - t_up_f, 0.0), slope_v, b_v, I_v), dtype=float)
+    active = r0 - 2.0 * r1
+    w_end = float(ramp_velocity(2.0 * t_up_f, slope_v, b_v, I_v) - 2.0 * ramp_velocity(t_up_f, slope_v, b_v, I_v))
+    tail = w_end * np.exp(-b_v * np.maximum(t_pos - 2.0 * t_up_f, 0.0) / I_v)
+    out = np.where(t_arr <= 0.0, 0.0, np.where(t_arr <= 2.0 * t_up_f, active, tail)) + 0.0
+    return float(out) + 0.0 if np.ndim(t) == 0 else out
 
 
 def loop_torque(t, slope, t_up):
@@ -110,22 +151,58 @@ def smooth(y, points):
 # ---------------------------------------------------------------------------------------
 def ringing_frequency(k, b, I):
     """``(omega*, a)`` of the free oscillation ``exp(-a t) cos(omega* t)``; ``omega*`` is zero if overdamped."""
-    a = b / (2.0 * I)
-    return math.sqrt(max(k / I - a * a, 0.0)), a
+    k_v = as_real_float(k, "k", non_negative=True)
+    b_v = as_real_float(b, "b", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    a = b_v / (2.0 * I_v)
+    return math.sqrt(max(k_v / I_v - a * a, 0.0)), a
+
+
+def _kv_short_time(t_arr: np.ndarray, M_v: float, k_v: float, b_v: float, I_v: float) -> np.ndarray:
+    """Cancellation-free short-time Taylor recurrence for ``I theta'' + b theta' + k theta = M``."""
+    alpha = (b_v / I_v) * t_arr
+    beta = (k_v / I_v) * t_arr * t_arr
+    t_prev2 = np.full_like(t_arr, 0.5, dtype=float)
+    t_prev1 = -alpha / 6.0
+    total = t_prev2 + t_prev1
+    for m in range(4, 17):
+        tm = -(alpha / m) * t_prev1 - (beta / (m * (m - 1.0))) * t_prev2
+        total = total + tm
+        t_prev2, t_prev1 = t_prev1, tm
+    return (M_v / I_v) * t_arr * t_arr * total
 
 
 def creep_kelvin_voigt(t, M, k, b, I):
     """Angle after a step of the torque with a sample that is a spring ``k`` and a dashpot ``b`` in parallel."""
-    t = np.asarray(t, dtype=float)
-    w, a = ringing_frequency(k, b, I)
+    t_arr = as_real_array(t, "t", non_negative=True)
+    M_v = as_real_float(M, "M")
+    k_v = as_real_float(k, "k", non_negative=True)
+    b_v = as_real_float(b, "b", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    if k_v == 0.0:
+        return step_angle(t, M_v, b_v, I_v)
+    w, a = ringing_frequency(k_v, b_v, I_v)
+    w0 = math.sqrt(k_v / I_v)
+    short = (a + w0) * t_arr < 0.05
+    t_sh = np.where(short, t_arr, 0.0)
+    short_val = _kv_short_time(t_sh, M_v, k_v, b_v, I_v)
     if w > 0.0:
-        return M / k * (1.0 - np.exp(-a * t) * (np.cos(w * t) + a / w * np.sin(w * t)))
-    s = math.sqrt(a * a - k / I)
+        reg = M_v / k_v * (1.0 - np.exp(-a * t_arr) * (np.cos(w * t_arr) + a / w * np.sin(w * t_arr)))
+        out = np.where(short, short_val, reg) + 0.0
+        return float(out) + 0.0 if np.ndim(t) == 0 else out
+    s = math.sqrt(max(a * a - k_v / I_v, 0.0))
     if s == 0.0:
-        return M / k * (1.0 - np.exp(-a * t) * (1.0 + a * t))
-    s2 = -a - s
-    s1 = (k / I) / s2                                # rationalized to avoid cancellation when a^2 >> k/I
-    return M / k * (1.0 - np.exp(s1 * t) * (1.0 - s1 * t * _phi1((s1 - s2) * t)))
+        reg = M_v / k_v * (1.0 - np.exp(-a * t_arr) * (1.0 + a * t_arr))
+        out = np.where(short, short_val, reg) + 0.0
+        return float(out) + 0.0 if np.ndim(t) == 0 else out
+    a2 = a + s
+    a1 = (k_v / I_v) / a2
+    weak_spring = (a1 * t_arr) < 0.05
+    # Express (1/(a2 - a1))*((1 - e^(-a1 t))/a1 - (1 - e^(-a2 t))/a2) via _phi1(>=0) without 1/k cancellation or overflow!
+    weak_val = (M_v * t_arr / (I_v * (a2 - a1))) * (_phi1(a1 * t_arr) - _phi1(a2 * t_arr))
+    reg = M_v / k_v * (1.0 - np.exp(-a1 * t_arr) * (1.0 + a1 * t_arr * _phi1((a2 - a1) * t_arr)))
+    out = np.where(short, short_val, np.where(weak_spring, weak_val, reg)) + 0.0
+    return float(out) + 0.0 if np.ndim(t) == 0 else out
 
 
 def ringing_moduli(omega_star, decrement, I, factor):
@@ -133,9 +210,13 @@ def ringing_moduli(omega_star, decrement, I, factor):
 
     ``G' = I omega*^2 [1 + (Delta / 2 pi)^2] / factor``, ``G'' = I omega*^2 (Delta / pi) / factor``.
     """
-    g1 = I * omega_star**2 * (1.0 + (decrement / (2.0 * math.pi)) ** 2) / factor
-    g2 = I * omega_star**2 * decrement / math.pi / factor
-    return g1, g2
+    w_s = as_real_float(omega_star, "omega_star", positive=True)
+    dec = as_real_float(decrement, "decrement", non_negative=True)
+    I_v = as_real_float(I, "I", positive=True)
+    fac = as_real_float(factor, "factor", positive=True)
+    g1 = I_v * w_s**2 * (1.0 + (dec / (2.0 * math.pi)) ** 2) / fac
+    g2 = I_v * w_s**2 * dec / math.pi / fac
+    return g1 + 0.0, g2 + 0.0
 
 
 def measure_ringing(t, angle, final=None):
@@ -312,4 +393,8 @@ def maxwell_roots(I, b, lam, b_solvent=0.0):
 
     (The third root is zero: the angle itself is free.)
     """
-    return np.roots([I * lam, I + b_solvent * lam, b + b_solvent])
+    I_v = as_real_float(I, "I", positive=True)
+    b_v = as_real_float(b, "b", non_negative=True)
+    lam_v = as_real_float(lam, "lam", positive=True)
+    bs_v = as_real_float(b_solvent, "b_solvent", non_negative=True)
+    return np.roots([I_v * lam_v, I_v + bs_v * lam_v, b_v + bs_v])
